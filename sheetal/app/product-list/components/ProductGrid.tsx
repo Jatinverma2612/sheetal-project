@@ -163,26 +163,34 @@ const ProductCard: React.FC<{
           </div>
 
           <div className="flex flex-wrap items-center gap-1 md:gap-2 mb-2 md:mb-3">
-            {product.price > 0 ? (
-              product.mrp !== undefined && product.price !== undefined && Number(product.mrp) !== Number(product.price) ? (
+            {product.price !== undefined &&
+            product.price !== null &&
+            Number(product.price) >= 0 ? (
+              product.mrp !== undefined &&
+              product.price !== undefined &&
+              Number(product.mrp) > Number(product.price) ? (
                 <>
                   <span className="text-xs sm:text-sm md:text-base font-medium text-gray-900 whitespace-nowrap">
-                    ₹{product.price.toLocaleString("en-IN")}
+                    ₹{typeof product.price === "number" ? product.price.toFixed(2) : product.price}
                   </span>
                   <span className="text-[10px] sm:text-xs md:text-sm text-gray-400 line-through whitespace-nowrap">
-                    ₹{product.mrp.toLocaleString("en-IN")}
+                    ₹{typeof product.mrp === "number" ? product.mrp.toFixed(2) : product.mrp}
                   </span>
                   {product.discount && (
                     <span className="text-[10px] sm:text-xs md:text-sm text-[#B78D65] font-semibold whitespace-nowrap uppercase">
-                      {product.discount}
+                      [{product.discount}]
                     </span>
                   )}
                 </>
               ) : (
                 <span className="text-xs sm:text-sm md:text-base font-medium text-gray-900 whitespace-nowrap">
-                  ₹{(product.mrp || product.price).toLocaleString("en-IN")}
+                  ₹{typeof product.price === "number" ? product.price.toFixed(2) : product.price}
                 </span>
               )
+            ) : Number(product.mrp) > 0 ? (
+              <span className="text-xs sm:text-sm md:text-base font-medium text-gray-900 whitespace-nowrap">
+                ₹{typeof product.mrp === "number" ? product.mrp.toFixed(2) : product.mrp}
+              </span>
             ) : (
               <span className="text-xs sm:text-sm md:text-base font-medium text-[#683e14] whitespace-nowrap">
                 Price on Request

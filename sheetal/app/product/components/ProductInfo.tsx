@@ -142,7 +142,7 @@ const ProductInfo: React.FC<ProductInfoProps> = ({
     ? Number(product.selectedDiscount)
     : 0;
 
-  const isUnavailable = isOutOfStock || priceToDisplay <= 0;
+  const isUnavailable = isOutOfStock || priceToDisplay < 0;
 
   const showStockLimitToast = (count: number) => {
     if (onQuantityLimitReached) {
@@ -418,7 +418,7 @@ const ProductInfo: React.FC<ProductInfoProps> = ({
 
       <div className="fixed bottom-0 left-0 w-full bg-white z-[100] border-t border-gray-200 px-3 py-2 lg:hidden flex gap-2 items-center shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.1)]">
         <div className="flex flex-col shrink-0">
-          {priceToDisplay <= 0 ? (
+          {priceToDisplay < 0 ? (
             <span className="text-sm font-bold text-[#683e14] leading-tight">
               Price on Request
             </span>
