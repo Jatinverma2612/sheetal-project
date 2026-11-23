@@ -14,13 +14,17 @@ export interface ProductPriceInfo {
 /**
  * Computes standard display prices for any product:
  * - Scans variant sizes for valid, positive selling prices (> 0).
+ * - Prioritizes in-stock sizes (stock > 0) so out-of-stock sizes never skew display price.
+ * - If and only if all sizes are out of stock, falls back to lowest price among all sizes.
  * - Correctly pairs the lowest selling price with its own regular MRP.
- * - Prevents 0-price or unpriced dummy sizes from skewing the display price.
  * - If no size has a discount, mrp equals price (preventing strike-through ₹0.00).
  */
 export function getProductDisplayPrice(product: any): ProductPriceInfo {
-  let lowestSellingPrice = Infinity;
-  let matchingMrp = Infinity;
+  let lowestInStockPrice = Infinity;
+  let matchingInStockMrp = Infinity;
+
+  let lowestAllPrice = Infinity;
+  let matchingAllMrp = Infinity;
 
   const variants = Array.isArray(product?.variants) ? product.variants : [];
   for (const variant of variants) {
@@ -28,18 +32,33 @@ export function getProductDisplayPrice(product: any): ProductPriceInfo {
     for (const size of sizes) {
       const regPrice = Number(size?.price) || 0;
       const discPrice = Number(size?.discountPrice) || 0;
+      const stock = Number(size?.stock) || 0;
 
       // Real discount exists only if discountPrice > 0 and discountPrice < regPrice
       const isDiscounted = discPrice > 0 && discPrice < regPrice;
       const effective = isDiscounted ? discPrice : regPrice;
 
-      // Only consider positive valid prices (skip dummy/zero prices)
-      if (effective > 0 && effective < lowestSellingPrice) {
-        lowestSellingPrice = effective;
-        matchingMrp = regPrice > 0 ? regPrice : effective;
+      if (effective > 0) {
+        // Track overall lowest across all sizes (fallback when entire product is out of stock)
+        if (effective < lowestAllPrice) {
+          lowestAllPrice = effective;
+          matchingAllMrp = regPrice > 0 ? regPrice : effective;
+        }
+
+        // Track lowest among in-stock sizes
+        if (stock > 0 && effective < lowestInStockPrice) {
+          lowestInStockPrice = effective;
+          matchingInStockMrp = regPrice > 0 ? regPrice : effective;
+        }
       }
     }
   }
+
+  // Prioritize in-stock sizes; fall back to all sizes if no in-stock size has a valid price
+  let lowestSellingPrice =
+    lowestInStockPrice !== Infinity ? lowestInStockPrice : lowestAllPrice;
+  let matchingMrp =
+    lowestInStockPrice !== Infinity ? matchingInStockMrp : matchingAllMrp;
 
   // Fallback to top-level price if variants had no valid sizes
   if (lowestSellingPrice === Infinity) {
