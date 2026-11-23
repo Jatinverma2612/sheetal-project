@@ -31,21 +31,28 @@ export function getProductDisplayPrice(product: any): ProductPriceInfo {
     const sizes = Array.isArray(variant?.sizes) ? variant.sizes : [];
     for (const size of sizes) {
       const regPrice = Number(size?.price) || 0;
-      const discPrice = Number(size?.discountPrice) || 0;
+      const hasDiscount =
+        size?.discountPrice !== undefined &&
+        size?.discountPrice !== null &&
+        size?.discountPrice !== "" &&
+        !isNaN(Number(size?.discountPrice)) &&
+        Number(size?.discountPrice) < regPrice;
+
+      const effective = hasDiscount
+        ? Number(size.discountPrice)
+        : regPrice;
+
       const stock = Number(size?.stock) || 0;
 
-      // Real discount exists only if discountPrice > 0 and discountPrice < regPrice
-      const isDiscounted = discPrice > 0 && discPrice < regPrice;
-      const effective = isDiscounted ? discPrice : regPrice;
-
-      if (effective > 0) {
-        // Track overall lowest across all sizes (fallback when entire product is out of stock)
+      // Only evaluate sizes with a valid regular price
+      if (regPrice > 0 || (hasDiscount && Number(size.discountPrice) >= 0)) {
+        // Track overall across all sizes
         if (effective < lowestAllPrice) {
           lowestAllPrice = effective;
           matchingAllMrp = regPrice > 0 ? regPrice : effective;
         }
 
-        // Track lowest among in-stock sizes
+        // Track in-stock sizes
         if (stock > 0 && effective < lowestInStockPrice) {
           lowestInStockPrice = effective;
           matchingInStockMrp = regPrice > 0 ? regPrice : effective;
@@ -64,7 +71,17 @@ export function getProductDisplayPrice(product: any): ProductPriceInfo {
   if (lowestSellingPrice === Infinity) {
     const topPrice = Number(product?.price) || 0;
     const topMrp = Number(product?.mrp) || topPrice;
-    if (topPrice > 0) {
+    const hasTopDiscount =
+      product?.discountPrice !== undefined &&
+      product?.discountPrice !== null &&
+      product?.discountPrice !== "" &&
+      !isNaN(Number(product?.discountPrice)) &&
+      Number(product?.discountPrice) < (topMrp || topPrice);
+
+    if (hasTopDiscount) {
+      lowestSellingPrice = Number(product.discountPrice);
+      matchingMrp = topMrp > 0 ? topMrp : topPrice;
+    } else if (topPrice > 0) {
       lowestSellingPrice = topPrice;
       matchingMrp = topMrp > 0 ? topMrp : topPrice;
     } else {

@@ -13,6 +13,7 @@ import { getCategoryImageUrl } from "../services/categoryService";
 import { useCategories } from "../hooks/useCategories";
 import Image from "next/image";
 import { buildProductHref } from "../utils/productRoutes";
+import { getProductDisplayPrice } from "../utils/productPricing";
 
 const PREVIOUS_SEARCHES_KEY = "previous_searches";
 const MAX_PREVIOUS_SEARCHES = 5;
@@ -257,38 +258,21 @@ const SearchModal: React.FC<SearchModalProps> = ({
   }, [isOpen, onClose]);
 
   const getPriceDisplay = (product: any) => {
-    let minPrice = Infinity;
-    let relatedMrp = 0;
-    let discount = 0;
+    const priceInfo = getProductDisplayPrice(product);
+    const minPrice = priceInfo.price;
+    const relatedMrp = priceInfo.mrp;
+    const discount = priceInfo.hasDiscount
+      ? Math.round(((relatedMrp - minPrice) / relatedMrp) * 100)
+      : 0;
 
-    if (product.minPrice !== undefined) {
-      minPrice = product.minPrice;
-      relatedMrp = product.mrp || 0;
-      discount = product.discount || 0;
-    } else if (product.variants && product.variants.length > 0) {
-      product.variants.forEach((v: any) => {
-        v.sizes?.forEach((s: any) => {
-          const effective =
-            s.discountPrice && s.discountPrice > 0 ? s.discountPrice : s.price;
-          if (effective > 0 && effective < minPrice) {
-            minPrice = effective;
-            relatedMrp = s.price;
-          }
-        });
-      });
-      if (minPrice !== Infinity && relatedMrp > minPrice) {
-        discount = Math.round(((relatedMrp - minPrice) / relatedMrp) * 100);
-      }
-    }
-
-    if (minPrice === Infinity || minPrice === 0) return null;
+    if (minPrice < 0) return null;
 
     return (
       <div className="flex items-center gap-1.5 mt-1 flex-wrap">
         <span className="font-semibold text-gray-900 text-[13px]">
           ₹{minPrice}
         </span>
-        {relatedMrp > minPrice && (
+        {priceInfo.hasDiscount && relatedMrp > minPrice && (
           <>
             <span className="line-through text-[13px] text-gray-400">
               ₹{relatedMrp}

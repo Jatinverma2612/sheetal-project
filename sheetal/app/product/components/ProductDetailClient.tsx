@@ -110,26 +110,30 @@ interface RelatedProduct {
 // ─── Price helpers ────────────────────────────────────────────────────────────
 
 /**
- * A real discount only exists when discountPrice is set (> 0) AND is less than price.
- * discountPrice === 0 simply means "no discount configured".
+ * A discount exists when discountPrice is defined and is less than price.
  */
 function sizeHasDiscount(size: {
   price: number;
-  discountPrice: number;
+  discountPrice?: number | null;
 }): boolean {
-  return size.discountPrice > 0 && size.discountPrice < size.price;
+  return (
+    size.discountPrice !== undefined &&
+    size.discountPrice !== null &&
+    !isNaN(Number(size.discountPrice)) &&
+    Number(size.discountPrice) < Number(size.price)
+  );
 }
 
 /**
  * Effective selling price:
- * - Has real discount → discountPrice
- * - No discount       → price
+ * - Has discount → discountPrice
+ * - No discount  → price
  */
 function getEffectivePrice(size: {
   price: number;
-  discountPrice: number;
+  discountPrice?: number | null;
 }): number {
-  return sizeHasDiscount(size) ? size.discountPrice : size.price;
+  return sizeHasDiscount(size) ? Number(size.discountPrice) : Number(size.price);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -939,7 +943,7 @@ const ProductDetailClient = ({ slug }: { slug: string }) => {
     selectedSizeObject ? selectedSizeObject.stock <= 0 : product.stock <= 0;
 
   const isProductUnavailable =
-    isProductOutOfStock || currentSelectedPrice <= 0;
+    isProductOutOfStock || currentSelectedPrice < 0;
   // ─────────────────────────────────────────────────────────────────────────
 
   const productInfoData: ProductInfoData = {

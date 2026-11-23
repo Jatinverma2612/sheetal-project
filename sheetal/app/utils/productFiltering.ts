@@ -1,4 +1,5 @@
 import { Product } from "../services/productService";
+import { getProductDisplayPrice } from "./productPricing";
 
 export interface ActiveFilter {
   label: string;
@@ -41,19 +42,8 @@ export const applyFilters = (
         filtered = filtered.filter((p) =>
           values.some((val) => {
             const [min, max] = val.split("-").map(Number);
-            // We need to calculate the lowest price for the product to filter by price
-            let lowestPrice = Infinity;
-            p.variants?.forEach((variant) => {
-              variant.sizes?.forEach((size) => {
-                const currentPrice =
-                  size.discountPrice && size.discountPrice > 0
-                    ? size.discountPrice
-                    : size.price;
-                if (currentPrice > 0 && currentPrice < lowestPrice) {
-                  lowestPrice = currentPrice;
-                }
-              });
-            });
+            const priceInfo = getProductDisplayPrice(p);
+            const lowestPrice = priceInfo.price;
             return lowestPrice >= min && (isNaN(max) || lowestPrice <= max);
           })
         );

@@ -113,7 +113,7 @@ const WishlistItemCard: React.FC<WishlistItemCardProps> = ({
           </Link>
         </h6>
         <div className="flex items-baseline gap-2 mb-4 font-medium">
-          {product.lowestPrice > 0 ? (
+          {product.lowestPrice >= 0 ? (
             <>
               <span className="text-[16px] text-[#281b00]">
                 &#8377; {product.lowestPrice.toLocaleString()}
@@ -136,7 +136,7 @@ const WishlistItemCard: React.FC<WishlistItemCardProps> = ({
           )}
         </div>
         <div className="mt-auto">
-          {!isOutOfStock && product.lowestPrice > 0 ? (
+          {!isOutOfStock && product.lowestPrice >= 0 ? (
             <button
               disabled={isMovingToCart}
               onClick={() => onMoveToCart(product)}

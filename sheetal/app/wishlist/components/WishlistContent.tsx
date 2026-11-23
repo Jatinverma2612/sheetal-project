@@ -21,6 +21,7 @@ import {
   dispatchCartUpdated,
   dispatchWishlistUpdated,
 } from "../../hooks/shopEvents";
+import { getProductDisplayPrice } from "../../utils/productPricing";
 
 const WishlistContent = () => {
   const { wishlist, loading, toggleProductInWishlist } = useWishlist();
@@ -96,38 +97,12 @@ const WishlistContent = () => {
   const processedWishlist = wishlist
     .filter(p => !optimisticRemovedIds.has(p._id))
     .map((p) => {
-    let lowestPrice = Infinity;
-    let lowestMrp = Infinity;
-
-    p.variants?.forEach((variant) => {
-      variant.sizes?.forEach((size) => {
-        const currentPrice =
-          size.discountPrice && size.discountPrice > 0
-            ? size.discountPrice
-            : size.price;
-        if (currentPrice > 0 && currentPrice < lowestPrice) {
-          lowestPrice = currentPrice;
-          lowestMrp = size.price;
-        }
-      });
-    });
-
-    if (lowestPrice === Infinity || lowestPrice === 0) {
-      const fallbackPrice = Number(p.price) || Number((p as any).discountPrice) || 0;
-      const fallbackMrp = Number((p as any).mrp) || fallbackPrice;
-      if (fallbackPrice > 0) {
-        lowestPrice = fallbackPrice;
-        lowestMrp = fallbackMrp;
-      } else {
-        lowestPrice = 0;
-        lowestMrp = 0;
-      }
-    }
-
-    const discountPercent =
-      lowestMrp > 0 && lowestPrice < lowestMrp
-        ? Math.round(((lowestMrp - lowestPrice) / lowestMrp) * 100)
-        : 0;
+    const priceInfo = getProductDisplayPrice(p);
+    const lowestPrice = priceInfo.price;
+    const lowestMrp = priceInfo.mrp;
+    const discountPercent = priceInfo.hasDiscount
+      ? Math.round(((lowestMrp - lowestPrice) / lowestMrp) * 100)
+      : 0;
 
     const variantTotalStock = p.variants?.reduce(
       (sum, v) =>

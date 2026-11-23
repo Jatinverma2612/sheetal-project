@@ -21,6 +21,7 @@ import Image from "next/image";
 import { useWishlist } from "../../hooks/useWishlist";
 import toast from "react-hot-toast";
 import WishlistLoginModal from "../../components/WishlistLoginModal";
+import { getProductDisplayPrice } from "../../utils/productPricing";
 
 import { useCart } from "../../hooks/useCart";
 import { redirectToLogin } from "../../utils/authRedirect";
@@ -241,12 +242,16 @@ const QuickView: React.FC<QuickViewProps> = ({ productSlug, onClose }) => {
           );
 
           if (selectedSizeInfo) {
-            price =
-              selectedSizeInfo.discountPrice &&
-              selectedSizeInfo.discountPrice > 0
-                ? selectedSizeInfo.discountPrice
-                : selectedSizeInfo.price;
-            originalPrice = selectedSizeInfo.price;
+            const regPrice = Number(selectedSizeInfo.price) || 0;
+            const discPrice = Number(selectedSizeInfo.discountPrice);
+            const hasDiscount =
+              selectedSizeInfo.discountPrice !== undefined &&
+              selectedSizeInfo.discountPrice !== null &&
+              !isNaN(discPrice) &&
+              discPrice < regPrice;
+
+            price = hasDiscount ? discPrice : regPrice;
+            originalPrice = regPrice;
 
             if (originalPrice > 0 && price < originalPrice) {
               discount = Math.round(
@@ -256,28 +261,11 @@ const QuickView: React.FC<QuickViewProps> = ({ productSlug, onClose }) => {
           }
         }
       } else if (product) {
-        // Fallback to lowest overall price if no selection yet, similar to initial rendering
-        let minPrice = Infinity;
-        let minMrp = Infinity;
-
-        product.variants.forEach((variant) => {
-          variant.sizes.forEach((size) => {
-            const variantPrice =
-              size.discountPrice && size.discountPrice > 0
-                ? size.discountPrice
-                : size.price;
-            if (variantPrice < minPrice) {
-              minPrice = variantPrice;
-              minMrp = size.price;
-            }
-          });
-        });
-        price = minPrice === Infinity ? 0 : minPrice;
-        originalPrice = minMrp === Infinity ? 0 : minMrp;
-        if (originalPrice > 0 && price < originalPrice) {
-          discount = Math.round(
-            ((originalPrice - price) / originalPrice) * 100,
-          );
+        const priceInfo = getProductDisplayPrice(product);
+        price = priceInfo.price;
+        originalPrice = priceInfo.mrp;
+        if (priceInfo.hasDiscount) {
+          discount = parseInt(priceInfo.discount) || 0;
         }
       }
 

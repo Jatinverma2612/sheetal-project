@@ -15,6 +15,7 @@ import WishlistLoginModal from "./WishlistLoginModal";
 import { buildProductHref } from "../utils/productRoutes";
 import StarRating from "../product/components/StarRating";
 import { TrendingThisWeekContent } from "../services/homepageService";
+import { getProductDisplayPrice } from "../utils/productPricing";
 
 const MIN_FOR_CAROUSEL_DESKTOP = 5;
 const MIN_FOR_CAROUSEL_MOBILE = 2;
@@ -228,29 +229,10 @@ const TrendingThisWeek = ({
   };
 
   const formatProduct = (p: Product): TrendingProduct => {
-    let minPrice = Infinity;
-    let relatedMrp = 0;
-
-    p.variants?.forEach((v: any) => {
-      v.sizes?.forEach((s: any) => {
-        const effective =
-          s.discountPrice && s.discountPrice > 0 ? s.discountPrice : s.price;
-        if (effective > 0 && effective < minPrice) {
-          minPrice = effective;
-          relatedMrp = s.price;
-        }
-      });
-    });
-
-    if (minPrice === Infinity) {
-      minPrice = 0;
-      relatedMrp = 0;
-    }
-
-    const discountStr =
-      minPrice > 0 && relatedMrp > minPrice
-        ? `${Math.round(((relatedMrp - minPrice) / relatedMrp) * 100)}% OFF`
-        : "";
+    const priceInfo = getProductDisplayPrice(p);
+    const minPrice = priceInfo.price;
+    const relatedMrp = priceInfo.mrp;
+    const discountStr = priceInfo.discount ? `${priceInfo.discount} OFF` : "";
 
     const hasVariantSizes = p.variants?.some(
       (v: any) => Array.isArray(v.sizes) && v.sizes.length > 0,

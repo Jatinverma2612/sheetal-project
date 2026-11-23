@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { Product } from "../services/productService";
 import { ActiveFilter, applyFilters } from "../utils/productFiltering";
+import { getProductDisplayPrice } from "../utils/productPricing";
 
 export interface FilterOptions {
   sizes: string[];
@@ -91,27 +92,18 @@ export const getFilterOptions = (products: Product[]): FilterOptions => {
         }
       }
 
-      // Collect sizes and calculate prices
+      // Collect sizes
       variant.sizes?.forEach((size) => {
         if (size.name) {
           sizeSet.add(normalizeSizeName(size.name));
         }
-
-        // Calculate effective price
-        const effectivePrice =
-          size.discountPrice && size.discountPrice > 0
-            ? size.discountPrice
-            : size.price;
-
-        if (effectivePrice > 0 && effectivePrice < productLowestPrice) {
-          productLowestPrice = effectivePrice;
-        }
       });
     });
 
-    // Add product's lowest price to prices array
-    if (productLowestPrice !== Infinity) {
-      prices.push(productLowestPrice);
+    // Add product's display price to prices array
+    const priceInfo = getProductDisplayPrice(product);
+    if (priceInfo.price >= 0) {
+      prices.push(priceInfo.price);
     }
 
     // Check availability

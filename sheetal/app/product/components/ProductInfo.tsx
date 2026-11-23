@@ -185,7 +185,7 @@ const ProductInfo: React.FC<ProductInfoProps> = ({
 
       <div className="mb-5">
         <div className="flex flex-wrap items-end gap-2 md:gap-3">
-          {priceToDisplay <= 0 ? (
+          {priceToDisplay < 0 ? (
             <span className="text-[20px] md:text-[22px] font-medium text-[#683e14]">
               Price on Request
             </span>
@@ -208,7 +208,7 @@ const ProductInfo: React.FC<ProductInfoProps> = ({
           )}
         </div>
         <p className="text-[13px] text-gray-500 mt-1">
-          {priceToDisplay <= 0 ? "Please enquire for pricing details." : "Inclusive of all taxes."}
+          {priceToDisplay < 0 ? "Please enquire for pricing details." : "Inclusive of all taxes."}
         </p>
       </div>
 

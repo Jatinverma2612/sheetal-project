@@ -15,6 +15,7 @@ import WishlistLoginModal from "./WishlistLoginModal";
 import { buildProductHref } from "@/app/utils/productRoutes";
 import StarRating from "../product/components/StarRating";
 import { NewArrivalsContent } from "../services/homepageService";
+import { getProductDisplayPrice } from "../utils/productPricing";
 
 const MIN_FOR_CAROUSEL = 5;
 
@@ -94,33 +95,11 @@ const NewArrivals = ({ content }: { content?: NewArrivalsContent }) => {
   }, [content, propProducts]);
 
   const getDisplayPrice = (product: Product) => {
-    let minPrice = Infinity;
-    let relatedMrp = 0;
-
-    product.variants?.forEach((v: any) => {
-      v.sizes?.forEach((s: any) => {
-        const effective = s.discountPrice > 0 ? s.discountPrice : s.price;
-        if (effective > 0 && effective < minPrice) {
-          minPrice = effective;
-          relatedMrp = s.price;
-        }
-      });
-    });
-
-    if (minPrice === Infinity) {
-      minPrice = 0;
-      relatedMrp = 0;
-    }
-
-    const discount =
-      minPrice > 0 && relatedMrp > minPrice
-        ? `${Math.round(((relatedMrp - minPrice) / relatedMrp) * 100)}% OFF`
-        : "";
-
+    const priceInfo = getProductDisplayPrice(product);
     return {
-      price: minPrice > 0 ? `₹ ${minPrice.toFixed(2)}` : "Price on Request",
-      mrp: minPrice > 0 && relatedMrp > 0 ? `₹ ${relatedMrp.toFixed(2)}` : "",
-      discount,
+      price: priceInfo.price >= 0 ? `₹ ${priceInfo.price.toFixed(2)}` : "Price on Request",
+      mrp: priceInfo.hasDiscount && priceInfo.mrp > 0 ? `₹ ${priceInfo.mrp.toFixed(2)}` : "",
+      discount: priceInfo.discount ? `${priceInfo.discount} OFF` : "",
     };
   };
 
