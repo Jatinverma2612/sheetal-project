@@ -635,8 +635,12 @@ const OrderDetailPage = () => {
         normalizedStatus === "Return Requested";
 
     const isDelivered =
-        order.orderStatus === "Delivered" ||
-        order.orderItems?.some((it) => it.itemStatus === "Delivered");
+        (order.orderStatus === "Delivered" && order.orderItems?.some((it) => it.itemStatus !== "Cancelled")) ||
+        order.orderItems?.some((it) => {
+            const itemStatus =
+                order.orderStatus === "Cancelled" ? "Cancelled" : it.itemStatus || order.orderStatus;
+            return itemStatus === "Delivered";
+        });
 
     return (
         <div className="ml-0 lg:ml-20 w-full lg:w-160 font-[family-name:var(--font-montserrat)]">
@@ -875,23 +879,59 @@ const OrderDetailPage = () => {
 
                     {/* Action buttons row */}
                     {itemEffectiveStatus === "Delivered" && (
-                        <div className="flex items-center gap-3 mt-4">
+                        <div className="flex flex-wrap items-center gap-2 sm:gap-3 mt-4">
+                            <a
+                                href={`/checkout/download-invoice?orderId=${encodeURIComponent(order._id)}&itemId=${encodeURIComponent(item._id)}&auto=true`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    const url = `/checkout/download-invoice?orderId=${encodeURIComponent(order._id)}&itemId=${encodeURIComponent(item._id)}&auto=true`;
+                                    try {
+                                        const win = window.open(url, "_blank", "noopener,noreferrer");
+                                        if (!win || win.closed || typeof win.closed === "undefined") {
+                                            window.location.href = url;
+                                        }
+                                        e.preventDefault();
+                                    } catch {
+                                        window.location.href = url;
+                                        e.preventDefault();
+                                    }
+                                }}
+                                className="flex-1 min-w-[120px] py-2 rounded border border-gray-300 bg-white text-xs font-semibold text-gray-700 hover:bg-gray-50 transition flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                            >
+                                <svg
+                                    width="12"
+                                    height="12"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="2"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                >
+                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                                    <polyline points="7 10 12 15 17 10" />
+                                    <line x1="12" y1="15" x2="12" y2="3" />
+                                </svg>
+                                Download Invoice
+                            </a>
                             <button
                                 onClick={() => !item.isReviewed && setReviewItem(item)}
                                 disabled={item.isReviewed}
-                                className={`flex-1 py-2 rounded border border-gray-300 text-xs font-semibold transition ${item.isReviewed
+                                className={`flex-1 min-w-[100px] py-2 rounded border border-gray-300 text-xs font-semibold transition ${item.isReviewed
                                     ? "bg-gray-100 text-gray-400 cursor-not-allowed"
                                     : "bg-white text-gray-700 hover:bg-gray-50 cursor-pointer"
                                     }`}
                             >
                                 {item.isReviewed ? "Review Submitted" : "Write Review"}
                             </button>
-                            <button className="flex-1 py-2 rounded border border-gray-300 bg-white text-xs font-semibold text-gray-700 hover:bg-gray-50 transition cursor-pointer">
+                            <button className="flex-1 min-w-[80px] py-2 rounded border border-gray-300 bg-white text-xs font-semibold text-gray-700 hover:bg-gray-50 transition cursor-pointer">
                                 Return
                             </button>
                             <button
                                 onClick={() => handleBuyAgain(item)}
-                                className="flex-1 py-2 rounded border border-gray-300 bg-white text-xs font-semibold text-gray-700 hover:bg-gray-50 transition text-center cursor-pointer"
+                                className="flex-1 min-w-[80px] py-2 rounded border border-gray-300 bg-white text-xs font-semibold text-gray-700 hover:bg-gray-50 transition text-center cursor-pointer"
                             >
                                 Buy Again
                             </button>

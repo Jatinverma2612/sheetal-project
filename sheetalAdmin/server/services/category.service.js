@@ -432,7 +432,7 @@ export const updateCategoryService = async (id, data, files) => {
     : (updated.gstPercent > 0 ? updated.gstPercent : await getGlobalTax());
 
   await Product.updateMany(
-    { category: id },
+    { category: id, hasCustomGst: { $ne: true } },
     { $set: { gstPercent: targetProductGst } },
   );
 

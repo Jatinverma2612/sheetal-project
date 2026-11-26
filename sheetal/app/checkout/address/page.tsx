@@ -696,15 +696,17 @@ const AddressPageInner = () => {
             gstPercent:
               (item.product as any)?.category?.noGst
                 ? 0
-                : item.product?.gstPercent !== undefined &&
-                    item.product?.gstPercent !== null &&
-                    Number(item.product.gstPercent) > 0
-                  ? Number(item.product.gstPercent)
-                  : (item.product as any)?.category?.gstPercent !== undefined &&
-                      (item.product as any)?.category?.gstPercent !== null &&
-                      Number((item.product as any).category.gstPercent) > 0
-                    ? Number((item.product as any).category.gstPercent)
-                    : Number(settings?.taxPercentage || 0),
+                : (item.product as any)?.hasCustomGst
+                  ? Number(item.product?.gstPercent ?? 0)
+                  : item.product?.gstPercent !== undefined &&
+                      item.product?.gstPercent !== null &&
+                      Number(item.product.gstPercent) > 0
+                    ? Number(item.product.gstPercent)
+                    : (item.product as any)?.category?.gstPercent !== undefined &&
+                        (item.product as any)?.category?.gstPercent !== null &&
+                        Number((item.product as any).category.gstPercent) > 0
+                      ? Number((item.product as any).category.gstPercent)
+                      : Number(settings?.taxPercentage || 0),
             hsnCode:
               (item.product as any)?.hsnCode ||
               (item.product as any)?.category?.hsnCode ||

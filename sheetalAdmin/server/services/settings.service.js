@@ -127,10 +127,11 @@ export const updateSettings = async (data) => {
           { $set: { gstPercent: newGst } },
         );
 
-        // Update all products in these categories to the new GST rate
+        // Update all products in these categories that do not have custom GST set
         await Product.updateMany(
           {
             category: { $in: categoryIds },
+            hasCustomGst: { $ne: true },
           },
           { $set: { gstPercent: newGst } },
         );

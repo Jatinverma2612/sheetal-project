@@ -416,55 +416,51 @@ export const createOrderService = async (data, requester) => {
   const finalRecoveryCycleId = recoveryCycleId || (wasCartAbandoned ? existingCart.abandonmentCycleId : null);
   const finalRecoveredAt = finalRecoverySource ? new Date() : null;
 
-  // 3. Resolve and snapshot GST percent and HSN code for each order item
+  // 3. Resolve and snapshot GST percent and HSN code for each order item (authoritative 3-tier lookup)
   const settings = await Settings.findOne().lean();
   const globalTax = Number(settings?.taxPercentage || 0);
   const globalHsn = String(settings?.globalHsnCode || "");
 
   const enrichedOrderItems = await Promise.all(
     orderItems.map(async (item) => {
-      let gstPercent =
-        item.gstPercent !== undefined &&
-        item.gstPercent !== null &&
-        !isNaN(Number(item.gstPercent)) &&
-        Number(item.gstPercent) > 0
-          ? Number(item.gstPercent)
-          : null;
-      let hsnCode = item.hsnCode ? String(item.hsnCode).trim() : "";
+      const prod = await Product.findById(item.product)
+        .populate("category", "gstPercent hsnCode noGst")
+        .lean();
 
-      if (gstPercent === null || !hsnCode) {
-        const prod = await Product.findById(item.product)
-          .populate("category", "gstPercent hsnCode noGst")
-          .lean();
+      let gstPercent = 0;
+      let hsnCode = "";
 
-        if (prod) {
-          if (gstPercent === null) {
-            if (prod.category?.noGst) {
-              gstPercent = 0;
-            } else if (
-              prod.gstPercent !== undefined &&
-              prod.gstPercent !== null &&
-              Number(prod.gstPercent) > 0
-            ) {
-              gstPercent = Number(prod.gstPercent);
-            } else if (
-              prod.category?.gstPercent !== undefined &&
-              prod.category?.gstPercent !== null &&
-              Number(prod.category.gstPercent) > 0
-            ) {
-              gstPercent = Number(prod.category.gstPercent);
-            } else {
-              gstPercent = globalTax;
-            }
-          }
-
-          if (!hsnCode) {
-            hsnCode = String(prod.category?.hsnCode || globalHsn || "");
-          }
+      if (prod) {
+        if (prod.category?.noGst) {
+          gstPercent = 0;
+        } else if (
+          prod.hasCustomGst ||
+          (prod.gstPercent !== undefined &&
+            prod.gstPercent !== null &&
+            !isNaN(Number(prod.gstPercent)) &&
+            Number(prod.gstPercent) > 0)
+        ) {
+          gstPercent = Number(prod.gstPercent);
+        } else if (
+          prod.category?.gstPercent !== undefined &&
+          prod.category?.gstPercent !== null &&
+          !isNaN(Number(prod.category.gstPercent)) &&
+          Number(prod.category.gstPercent) > 0
+        ) {
+          gstPercent = Number(prod.category.gstPercent);
         } else {
-          if (gstPercent === null) gstPercent = globalTax;
-          if (!hsnCode) hsnCode = globalHsn;
+          gstPercent = globalTax;
         }
+
+        hsnCode = String(prod.hsnCode || prod.category?.hsnCode || item.hsnCode || globalHsn || "").trim();
+      } else {
+        gstPercent =
+          item.gstPercent !== undefined &&
+          item.gstPercent !== null &&
+          !isNaN(Number(item.gstPercent))
+            ? Number(item.gstPercent)
+            : globalTax;
+        hsnCode = String(item.hsnCode || globalHsn || "").trim();
       }
 
       return {

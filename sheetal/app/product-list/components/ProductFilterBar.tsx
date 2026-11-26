@@ -467,10 +467,10 @@ const ProductFilterBar: React.FC<ProductFilterBarProps> = ({
               </FilterSection>
             )}
 
-            {/* Rating — always visible across all categories (including new categories) */}
+            {/* Ratings — always visible across all categories dynamically */}
             <FilterSection
               id="rating"
-              title="Customer Rating"
+              title="Ratings"
               isOpen={openSections.includes("rating")}
               onToggle={toggleSection}
             >

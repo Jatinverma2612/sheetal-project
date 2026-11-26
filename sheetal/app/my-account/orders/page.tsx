@@ -955,8 +955,12 @@ const OrderCard = ({
     cancellableItems.length > 0;
 
   const isDelivered =
-    order.status === "Delivered" ||
-    order.items.some((it) => it.status === "Delivered");
+    (order.status === "Delivered" && order.items.some((it) => it.status !== "Cancelled")) ||
+    order.items.some((it) => {
+      const itemStatus: OrderStatus =
+        order.status === "Cancelled" ? "Cancelled" : it.status || order.status;
+      return itemStatus === "Delivered";
+    });
 
   return (
     <div className="border border-gray-400 bg-transparent mb-6 overflow-hidden rounded-md p-6">
@@ -1132,11 +1136,47 @@ const OrderCard = ({
               </div>
             )}
             {itemEffectiveStatus === "Delivered" && (
-              <div className="flex items-center gap-3 px-3 pb-3">
+              <div className="flex flex-wrap items-center gap-2 sm:gap-3 px-3 pb-3">
+                <a
+                  href={`/checkout/download-invoice?orderId=${encodeURIComponent(order.id)}&itemId=${encodeURIComponent(item.id)}&auto=true`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const url = `/checkout/download-invoice?orderId=${encodeURIComponent(order.id)}&itemId=${encodeURIComponent(item.id)}&auto=true`;
+                    try {
+                      const win = window.open(url, "_blank", "noopener,noreferrer");
+                      if (!win || win.closed || typeof win.closed === "undefined") {
+                        window.location.href = url;
+                      }
+                      e.preventDefault();
+                    } catch {
+                      window.location.href = url;
+                      e.preventDefault();
+                    }
+                  }}
+                  className="flex-1 min-w-[120px] py-1.5 rounded border border-gray-300 bg-white text-xs font-medium text-gray-700 hover:bg-gray-50 transition flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                >
+                  <svg
+                    width="12"
+                    height="12"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="7 10 12 15 17 10" />
+                    <line x1="12" y1="15" x2="12" y2="3" />
+                  </svg>
+                  Download Invoice
+                </a>
                 <button
                   onClick={() => !item.isReviewed && onReview(item)}
                   disabled={item.isReviewed}
-                  className={`flex-1 py-1.5 rounded border border-gray-300 text-xs font-medium transition ${item.isReviewed
+                  className={`flex-1 min-w-[100px] py-1.5 rounded border border-gray-300 text-xs font-medium transition ${item.isReviewed
                     ? "bg-gray-100 text-gray-400 cursor-not-allowed"
                     : "bg-white text-gray-700 hover:bg-gray-50 cursor-pointer"
                     }`}
@@ -1145,13 +1185,13 @@ const OrderCard = ({
                 </button>
                 <button
                   onClick={() => onReturn(order, item)}
-                  className="flex-1 py-1.5 rounded border border-gray-300 bg-white text-xs font-medium text-gray-700 hover:bg-gray-50 transition cursor-pointer"
+                  className="flex-1 min-w-[80px] py-1.5 rounded border border-gray-300 bg-white text-xs font-medium text-gray-700 hover:bg-gray-50 transition cursor-pointer"
                 >
                   Return
                 </button>
                 <button
                   onClick={() => onBuyAgain(item)}
-                  className="flex-1 py-1.5 rounded border border-gray-300 bg-white text-xs font-medium text-gray-700 hover:bg-gray-50 transition text-center cursor-pointer"
+                  className="flex-1 min-w-[80px] py-1.5 rounded border border-gray-300 bg-white text-xs font-medium text-gray-700 hover:bg-gray-50 transition text-center cursor-pointer"
                 >
                   Buy Again
                 </button>

@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams, useParams } from "next/navigation";
@@ -53,8 +53,8 @@ const formatAddressLines = (address = emptyAddress) => {
   return lines.length > 0 ? lines : ["Not configured"];
 };
 
-const computeTaxBreakdown = (order) => {
-  if (!order || !Array.isArray(order.orderItems) || order.orderItems.length === 0) {
+const computeTaxBreakdown = (items, discountAmount = 0) => {
+  if (!Array.isArray(items) || items.length === 0) {
     return {
       subtotalExclTax: 0,
       taxAmount: 0,
@@ -64,15 +64,11 @@ const computeTaxBreakdown = (order) => {
     };
   }
 
-  const grossItemsTotal =
-    order.itemsPrice ||
-    order.orderItems.reduce(
-      (acc, it) => acc + (Number(it.price) || 0) * (Number(it.quantity) || 1),
-      0
-    ) ||
-    0;
-  const discount = Number(order.discountPrice) || 0;
-  const netItemsTotal = Math.max(0, grossItemsTotal - discount);
+  const grossItemsTotal = items.reduce(
+    (acc, it) => acc + (Number(it.price) || 0) * (Number(it.quantity) || 1),
+    0
+  );
+  const netItemsTotal = Math.max(0, grossItemsTotal - Number(discountAmount || 0));
   const discountRatio =
     grossItemsTotal > 0 ? netItemsTotal / grossItemsTotal : 1;
 
@@ -80,7 +76,7 @@ const computeTaxBreakdown = (order) => {
   let totalSubtotalExclTax = 0;
   const ratesUsed = [];
 
-  order.orderItems.forEach((item) => {
+  items.forEach((item) => {
     const gstRate =
       item.gstPercent !== undefined &&
       item.gstPercent !== null &&
@@ -143,6 +139,8 @@ function AdminInvoicePageInner() {
   const hasPrintedRef = useRef(false);
   const orderId = params?.id ? String(params.id) : "";
   const shouldAutoPrint = searchParams.get("print") === "1";
+  const queryItemId =
+    searchParams.get("itemId") || searchParams.get("item_id") || "";
 
   const [order, setOrder] = useState(null);
   const [basicInfo, setBasicInfo] = useState({
@@ -271,9 +269,81 @@ function AdminInvoicePageInner() {
 
   const invoiceDate = fmtDate(order.createdAt);
   const orderDate = fmtDate(order.createdAt);
-  const invoiceNumber = `I${shortId(order._id)}`;
+  const invoiceNumber = queryItemId
+    ? `I${shortId(order._id)}-${shortId(queryItemId).slice(-4)}`
+    : `I${shortId(order._id)}`;
   const paymentMode = formatPaymentMode(order.paymentInfo);
-  const taxBreakdown = computeTaxBreakdown(order);
+
+  const displayItems = useMemo(() => {
+    if (!order || !Array.isArray(order.orderItems)) return [];
+
+    if (queryItemId) {
+      const single = order.orderItems.filter(
+        (it) => it._id === queryItemId || it.product?._id === queryItemId
+      );
+      if (single.length > 0) return single;
+    }
+
+    const nonCancelled = order.orderItems.filter(
+      (it) => it.itemStatus !== "Cancelled"
+    );
+    const delivered = nonCancelled.filter(
+      (it) => it.itemStatus === "Delivered"
+    );
+
+    return delivered.length > 0 ? delivered : nonCancelled;
+  }, [order, queryItemId]);
+
+  const allGrossTotal = useMemo(() => {
+    if (!order || !Array.isArray(order.orderItems)) return 0;
+    return order.orderItems.reduce(
+      (acc, it) => acc + (Number(it.price) || 0) * (Number(it.quantity) || 1),
+      0
+    );
+  }, [order]);
+
+  const displayGrossTotal = useMemo(() => {
+    return displayItems.reduce(
+      (acc, it) => acc + (Number(it.price) || 0) * (Number(it.quantity) || 1),
+      0
+    );
+  }, [displayItems]);
+
+  const displayDiscount = useMemo(() => {
+    if (!order || !order.discountPrice || allGrossTotal <= 0) return 0;
+    return Math.round((order.discountPrice * (displayGrossTotal / allGrossTotal)) * 100) / 100;
+  }, [order, allGrossTotal, displayGrossTotal]);
+
+  const taxBreakdown = useMemo(
+    () => computeTaxBreakdown(displayItems, displayDiscount),
+    [displayItems, displayDiscount]
+  );
+
+  const isSingleItemInvoice = Boolean(queryItemId);
+
+  const displayShipping = useMemo(() => {
+    if (!order) return 0;
+    if (isSingleItemInvoice) {
+      return order.orderItems.filter(it => it.itemStatus !== "Cancelled").length === 1
+        ? Number(order.shippingPrice || 0)
+        : 0;
+    }
+    return Number(order.shippingPrice || 0);
+  }, [order, isSingleItemInvoice]);
+
+  const displayPlatformFee = useMemo(() => {
+    if (!order) return 0;
+    if (isSingleItemInvoice) {
+      return order.orderItems.filter(it => it.itemStatus !== "Cancelled").length === 1
+        ? Number(order.platformFee || 0)
+        : 0;
+    }
+    return Number(order.platformFee || 0);
+  }, [order, isSingleItemInvoice]);
+
+  const displayTotalAmount = useMemo(() => {
+    return Math.max(0, taxBreakdown.netItemsTotal + displayShipping + displayPlatformFee);
+  }, [taxBreakdown.netItemsTotal, displayShipping, displayPlatformFee]);
   const shippingAddressLines = [
     order.shippingAddress?.addressLine1,
     [
@@ -465,77 +535,85 @@ function AdminInvoicePageInner() {
                                   </tr>
                                 </thead>
                                 <tbody>
-                                  {order.orderItems.map((item) => {
-                                    const gstRate =
-                                      item.gstPercent !== undefined &&
-                                      item.gstPercent !== null &&
-                                      item.gstPercent > 0
-                                        ? item.gstPercent
-                                        : item.product?.gstPercent !== undefined &&
-                                            item.product?.gstPercent !== null &&
-                                            item.product.gstPercent > 0
-                                          ? item.product.gstPercent
-                                          : item.product?.category?.gstPercent !== undefined &&
-                                              item.product?.category?.gstPercent !== null &&
-                                              item.product.category.gstPercent > 0
-                                            ? item.product.category.gstPercent
-                                            : 0;
-                                    const hsn =
-                                      item.hsnCode ||
-                                      item.product?.category?.hsnCode ||
-                                      globalHsnCode ||
-                                      "—";
-                                    const totalAmount =
-                                      item.price * item.quantity;
-                                    return (
-                                      <tr key={item._id}>
-                                        <td className="border border-[#ccc] p-[13px] text-[14px] text-[#111111]">
-                                          <div>
-                                            <div>{item.name}</div>
-                                            {(item.variant?.size ||
-                                              item.variant?.color ||
-                                              item.variant?.v_sku) && (
-                                              <div className="mt-1 text-[12px] leading-[18px] text-[#555555]">
-                                                {item.variant?.size && (
-                                                  <div>
-                                                    <strong>Variant:</strong>{" "}
-                                                    {item.variant.size}
-                                                  </div>
-                                                )}
-                                                {item.variant?.color && (
-                                                  <div>
-                                                    <strong>Color:</strong>{" "}
-                                                    {item.variant.color}
-                                                  </div>
-                                                )}
-                                                {item.variant?.v_sku && (
-                                                  <div>
-                                                    <strong>SKU:</strong>{" "}
-                                                    {item.variant.v_sku}
-                                                  </div>
-                                                )}
-                                              </div>
-                                            )}
-                                          </div>
-                                        </td>
-                                        <td className="border border-[#ccc] p-[13px] text-[14px] text-[#111111]">
-                                          {hsn}
-                                        </td>
-                                        <td className="border border-[#ccc] p-[13px] text-[14px] text-[#111111]">
-                                          {money(item.price)}
-                                        </td>
-                                        <td className="border border-[#ccc] p-[13px] text-[14px] text-[#111111]">
-                                          {gstRate}%
-                                        </td>
-                                        <td className="border border-[#ccc] p-[13px] text-[14px] text-[#111111]">
-                                          {item.quantity}
-                                        </td>
-                                        <td className="border border-[#ccc] p-[13px] text-[14px] text-[#111111] text-right">
-                                          {money(totalAmount)}
-                                        </td>
-                                      </tr>
-                                    );
-                                  })}
+                                  {displayItems.length === 0 ? (
+                                    <tr>
+                                      <td colSpan={6} className="border border-[#ccc] p-[20px] text-center text-[14px] text-gray-500">
+                                        No delivered items available for this invoice.
+                                      </td>
+                                    </tr>
+                                  ) : (
+                                    displayItems.map((item) => {
+                                      const gstRate =
+                                        item.gstPercent !== undefined &&
+                                        item.gstPercent !== null &&
+                                        item.gstPercent > 0
+                                          ? item.gstPercent
+                                          : item.product?.gstPercent !== undefined &&
+                                              item.product?.gstPercent !== null &&
+                                              item.product.gstPercent > 0
+                                            ? item.product.gstPercent
+                                            : item.product?.category?.gstPercent !== undefined &&
+                                                item.product?.category?.gstPercent !== null &&
+                                                item.product.category.gstPercent > 0
+                                              ? item.product.category.gstPercent
+                                              : 0;
+                                      const hsn =
+                                        item.hsnCode ||
+                                        item.product?.category?.hsnCode ||
+                                        globalHsnCode ||
+                                        "—";
+                                      const totalAmount =
+                                        item.price * item.quantity;
+                                      return (
+                                        <tr key={item._id}>
+                                          <td className="border border-[#ccc] p-[13px] text-[14px] text-[#111111]">
+                                            <div>
+                                              <div>{item.name}</div>
+                                              {(item.variant?.size ||
+                                                item.variant?.color ||
+                                                item.variant?.v_sku) && (
+                                                <div className="mt-1 text-[12px] leading-[18px] text-[#555555]">
+                                                  {item.variant?.size && (
+                                                    <div>
+                                                      <strong>Variant:</strong>{" "}
+                                                      {item.variant.size}
+                                                    </div>
+                                                  )}
+                                                  {item.variant?.color && (
+                                                    <div>
+                                                      <strong>Color:</strong>{" "}
+                                                      {item.variant.color}
+                                                    </div>
+                                                  )}
+                                                  {item.variant?.v_sku && (
+                                                    <div>
+                                                      <strong>SKU:</strong>{" "}
+                                                      {item.variant.v_sku}
+                                                    </div>
+                                                  )}
+                                                </div>
+                                              )}
+                                            </div>
+                                          </td>
+                                          <td className="border border-[#ccc] p-[13px] text-[14px] text-[#111111]">
+                                            {hsn}
+                                          </td>
+                                          <td className="border border-[#ccc] p-[13px] text-[14px] text-[#111111]">
+                                            {money(item.price)}
+                                          </td>
+                                          <td className="border border-[#ccc] p-[13px] text-[14px] text-[#111111]">
+                                            {gstRate}%
+                                          </td>
+                                          <td className="border border-[#ccc] p-[13px] text-[14px] text-[#111111]">
+                                            {item.quantity}
+                                          </td>
+                                          <td className="border border-[#ccc] p-[13px] text-[14px] text-[#111111] text-right">
+                                            {money(totalAmount)}
+                                          </td>
+                                        </tr>
+                                      );
+                                    })
+                                  )}
                                 </tbody>
                               </table>
                             </div>
@@ -557,7 +635,7 @@ function AdminInvoicePageInner() {
                                       {paymentMode}
                                     </td>
                                     <td className="border-y border-[#ccc] text-[16px] leading-[1.55em] text-left text-[#111111]">
-                                      {order.discountPrice > 0 && (
+                                      {displayDiscount > 0 && (
                                         <>
                                           <p className="text-[#111111] text-[16px] my-4">
                                             Amount:
@@ -581,23 +659,20 @@ function AdminInvoicePageInner() {
                                       <p className="text-[#111111] text-[16px] my-4">
                                         Shipping Charges:
                                       </p>
-                                      {(order.platformFee || 0) > 0 && (
+                                      {displayPlatformFee > 0 && (
                                         <p className="text-[#111111] text-[16px] my-4">
                                           Platform Fee:
                                         </p>
                                       )}
                                     </td>
                                     <td className="border-y border-r border-[#ccc] text-[16px] leading-[1.55em] text-left text-[#111111]">
-                                      {order.discountPrice > 0 && (
+                                      {displayDiscount > 0 && (
                                         <>
                                           <p className="text-[#111111] text-[16px] my-4 text-left">
-                                            {money(
-                                              order.itemsPrice +
-                                                (order.discountPrice || 0),
-                                            )}
+                                            {money(displayGrossTotal)}
                                           </p>
                                           <p className="text-[#111111] text-[16px] my-4 text-left text-green-700">
-                                            - {money(order.discountPrice)}
+                                            - {money(displayDiscount)}
                                           </p>
                                         </>
                                       )}
@@ -613,13 +688,13 @@ function AdminInvoicePageInner() {
                                         {money(taxBreakdown.netItemsTotal)}
                                       </p>
                                       <p className="text-[#111111] text-[16px] my-4 text-left">
-                                        {order.shippingPrice > 0
-                                          ? money(order.shippingPrice)
+                                        {displayShipping > 0
+                                          ? money(displayShipping)
                                           : "FREE"}
                                       </p>
-                                      {(order.platformFee || 0) > 0 && (
+                                      {displayPlatformFee > 0 && (
                                         <p className="text-[#111111] text-[16px] my-4 text-left">
-                                          {money(order.platformFee)}
+                                          {money(displayPlatformFee)}
                                         </p>
                                       )}
                                     </td>
@@ -638,7 +713,7 @@ function AdminInvoicePageInner() {
                                     <td className="border-y border-[#ccc] text-[16px] text-left text-[#111111]">
                                       <p className="text-[#111111] font-bold text-[16px] my-4 text-left">
                                         <strong className="text-[#111111]">
-                                          {money(order.totalPrice)}
+                                          {money(displayTotalAmount)}
                                         </strong>
                                       </p>
                                     </td>

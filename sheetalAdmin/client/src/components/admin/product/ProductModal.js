@@ -78,6 +78,9 @@ export default function ProductModal({
     isNewArrival: false,
     isCollection: false,
     similarProducts: [],
+    gstPercent: "",
+    hasCustomGst: false,
+    hsnCode: "",
   });
 
   const getChartSizeLabel = (row) =>
@@ -169,7 +172,7 @@ export default function ProductModal({
     if (isOpen) {
       fetchCategories();
       if (initialData) {
-        const { gstPercent, ...safeInitialData } = initialData;
+        const safeInitialData = { ...initialData };
         const variants = Array.isArray(initialData.variants)
           ? initialData.variants.map((v) => ({
               ...v,
@@ -227,6 +230,14 @@ export default function ProductModal({
               )
             : [],
           galleryImageFiles: [],
+          gstPercent:
+            initialData.hasCustomGst && initialData.gstPercent !== undefined && initialData.gstPercent !== null
+              ? initialData.gstPercent
+              : initialData.gstPercent !== undefined && initialData.gstPercent !== null && Number(initialData.gstPercent) > 0
+                ? initialData.gstPercent
+                : "",
+          hasCustomGst: initialData.hasCustomGst ?? false,
+          hsnCode: initialData.hsnCode || "",
           price: undefined,
           discountPrice: undefined,
         });
@@ -533,6 +544,7 @@ export default function ProductModal({
         "subCategory",
         "brand",
         "gstPercent",
+        "hasCustomGst",
         "schema",
         "seoSchema",
       ];
@@ -590,6 +602,21 @@ export default function ProductModal({
           data.append(field, value);
         }
       });
+
+      if (
+        formData.gstPercent !== undefined &&
+        formData.gstPercent !== null &&
+        formData.gstPercent !== ""
+      ) {
+        data.append("gstPercent", String(formData.gstPercent));
+        data.append("hasCustomGst", "true");
+      } else {
+        data.append("gstPercent", "");
+        data.append("hasCustomGst", "false");
+      }
+      if (formData.hsnCode) {
+        data.append("hsnCode", String(formData.hsnCode).trim());
+      }
 
         const cleanedVariants = formData.variants.map((v) => {
         const cleanedSizes = Array.isArray(v.sizes)

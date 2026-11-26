@@ -191,11 +191,11 @@ export const getCartByUserIdService = async (userId) => {
   const cart = await Cart.findOne({ user: userId }).populate({
     path: "items.product",
     model: "Product",
-    select: "name mainImage.url category slug stock variants",
+    select: "name mainImage.url category slug stock variants gstPercent hasCustomGst hsnCode",
     populate: {
       path: "category",
       model: "Category",
-      select: "_id name slug",
+      select: "_id name slug gstPercent noGst hsnCode",
     },
   });
 

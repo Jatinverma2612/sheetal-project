@@ -194,28 +194,48 @@ export const createPaymentLinkService = async (
 
     totalPrice += productPrice * quantity;
 
-    const itemGst =
-      item.gstPercent !== undefined &&
-      item.gstPercent !== null &&
-      !isNaN(Number(item.gstPercent)) &&
-      Number(item.gstPercent) > 0
-        ? Number(item.gstPercent)
-        : product.category?.noGst
-          ? 0
-          : product.gstPercent !== undefined &&
-              product.gstPercent !== null &&
-              Number(product.gstPercent) > 0
-            ? Number(product.gstPercent)
-            : product.category?.gstPercent !== undefined &&
-                product.category?.gstPercent !== null &&
-                Number(product.category.gstPercent) > 0
-              ? Number(product.category.gstPercent)
-              : globalTax;
+    const productId = product._id || product;
+    const dbProduct =
+      product.category && typeof product.category === "object" && product.category.name
+        ? product
+        : await Product.findById(productId)
+            .populate("category", "gstPercent hsnCode noGst")
+            .lean();
+
+    const activeProd = dbProduct || product;
+    const activeCat = dbProduct?.category || product?.category;
+
+    let itemGst = 0;
+    if (activeCat?.noGst) {
+      itemGst = 0;
+    } else if (
+      activeProd?.hasCustomGst ||
+      (activeProd?.gstPercent !== undefined &&
+        activeProd?.gstPercent !== null &&
+        !isNaN(Number(activeProd?.gstPercent)) &&
+        Number(activeProd?.gstPercent) > 0)
+    ) {
+      itemGst = Number(activeProd.gstPercent);
+    } else if (
+      activeCat?.gstPercent !== undefined &&
+      activeCat?.gstPercent !== null &&
+      !isNaN(Number(activeCat?.gstPercent)) &&
+      Number(activeCat?.gstPercent) > 0
+    ) {
+      itemGst = Number(activeCat.gstPercent);
+    } else {
+      itemGst =
+        item.gstPercent !== undefined &&
+        item.gstPercent !== null &&
+        !isNaN(Number(item.gstPercent))
+          ? Number(item.gstPercent)
+          : globalTax;
+    }
 
     const itemHsn =
+      activeProd?.hsnCode ||
+      activeCat?.hsnCode ||
       item.hsnCode ||
-      product.hsnCode ||
-      product.category?.hsnCode ||
       globalHsn ||
       "";
 

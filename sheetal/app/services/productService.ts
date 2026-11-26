@@ -80,6 +80,8 @@ export interface Product {
   sortOrder?: number;
   createdAt?: string;
   gstPercent: number;
+  hasCustomGst?: boolean;
+  hsnCode?: string;
   price?: number;
   categorySlug?: string;
   discountPrice?: number;

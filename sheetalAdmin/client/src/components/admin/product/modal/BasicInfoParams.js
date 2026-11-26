@@ -135,6 +135,49 @@ export default function BasicInfoParams({
         </div>
       </div>
 
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 p-4 rounded-xl bg-slate-50/80 border border-slate-200">
+        <div className="space-y-1.5">
+          <label className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center justify-between">
+            <span>GST Rate (%)</span>
+            <span className="text-[10px] font-normal text-slate-500 normal-case tracking-normal">
+              (Leave empty for Category/Global default)
+            </span>
+          </label>
+          <input
+            type="number"
+            name="gstPercent"
+            value={
+              formData.gstPercent !== undefined && formData.gstPercent !== null
+                ? formData.gstPercent
+                : ""
+            }
+            onChange={handleChange}
+            min={0}
+            max={100}
+            step="0.01"
+            className="w-full bg-white border border-slate-300 px-4 py-2.5 rounded-lg text-sm text-slate-900 focus:border-slate-900 outline-none shadow-sm"
+            placeholder="e.g. 10 or 15"
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <label className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center justify-between">
+            <span>HSN Code</span>
+            <span className="text-[10px] font-normal text-slate-500 normal-case tracking-normal">
+              (Optional HSN override)
+            </span>
+          </label>
+          <input
+            type="text"
+            name="hsnCode"
+            value={formData.hsnCode || ""}
+            onChange={handleChange}
+            className="w-full bg-white border border-slate-300 px-4 py-2.5 rounded-lg text-sm text-slate-900 focus:border-slate-900 outline-none shadow-sm"
+            placeholder="e.g. 6204"
+          />
+        </div>
+      </div>
+
       <div className="grid grid-cols-2 gap-5">
         <div className="space-y-1.5">
           <label className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">

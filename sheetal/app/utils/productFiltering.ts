@@ -40,7 +40,7 @@ export const applyFilters = (
         );
       } else if (type === "rating") {
         filtered = filtered.filter((p) => {
-          const pRating = Math.round(p.averageRating || 0);
+          const pRating = Math.round(p.averageRating || (p as any).rating || 0);
           return values.some((val) => Number(val) === pRating);
         });
       } else if (type === "price") {

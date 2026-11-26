@@ -40,6 +40,8 @@ const productSchema = new mongoose.Schema(
       required: [true, "Material and Care instructions are required"],
     },
     gstPercent: { type: Number, default: 0 },
+    hasCustomGst: { type: Boolean, default: false },
+    hsnCode: { type: String, default: "" },
     lowStockThreshold: { type: Number, default: 5, min: 0 },
 
     status: { type: String, enum: ["Active", "Inactive"], default: "Active" },

@@ -158,7 +158,7 @@ export const getFilterOptions = (products: Product[]): FilterOptions => {
     });
 
     // Collect ratings
-    const avgRating = Math.round(product.averageRating || 0);
+    const avgRating = Math.round(product.averageRating || (product as any).rating || 0);
     if (avgRating >= 1 && avgRating <= 5) {
       ratingMap.set(avgRating, (ratingMap.get(avgRating) || 0) + 1);
     }

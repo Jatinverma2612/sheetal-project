@@ -915,17 +915,45 @@ export const createProductService = async (data, files, userId) => {
     parsedData.subCategory = null;
   if (parsedData.brand === "null" || !parsedData.brand) parsedData.brand = null;
 
+  let category = null;
   if (parsedData.category) {
-    const category = await Category.findById(parsedData.category).select(
+    category = await Category.findById(parsedData.category).select(
       "gstPercent noGst sizeChart sizeMode",
     );
+  }
+
+  const hasExplicitCustomGst =
+    (parsedData.gstPercent !== undefined &&
+      parsedData.gstPercent !== null &&
+      parsedData.gstPercent !== "" &&
+      !isNaN(Number(parsedData.gstPercent))) ||
+    parsedData.hasCustomGst === true ||
+    parsedData.hasCustomGst === "true";
+
+  if (hasExplicitCustomGst) {
+    parsedData.gstPercent = Math.max(0, Number(parsedData.gstPercent) || 0);
+    parsedData.hasCustomGst = true;
+  } else if (
+    parsedData.hasCustomGst === false ||
+    parsedData.hasCustomGst === "false" ||
+    parsedData.gstPercent === ""
+  ) {
+    parsedData.hasCustomGst = false;
     parsedData.gstPercent = category?.noGst
       ? 0
       : (category?.gstPercent || (await getGlobalTax()));
+  } else if (typeof product !== "undefined" && product?.hasCustomGst) {
+    parsedData.gstPercent = product.gstPercent;
+    parsedData.hasCustomGst = true;
+  } else {
+    parsedData.hasCustomGst = false;
+    parsedData.gstPercent = category?.noGst
+      ? 0
+      : (category?.gstPercent || (await getGlobalTax()));
+  }
 
-    if (!parsedData.sizeChart && category?.sizeChart) {
-      parsedData.sizeChart = category.sizeChart;
-    }
+  if (category && !parsedData.sizeChart && category.sizeChart) {
+    parsedData.sizeChart = category.sizeChart;
   }
 
   // Ensure newly created products have a size chart assigned
@@ -1165,17 +1193,45 @@ export const updateProductService = async (id, data, files) => {
     parsedData.subCategory = null;
   if (parsedData.brand === "null" || !parsedData.brand) parsedData.brand = null;
 
+  let category = null;
   if (parsedData.category) {
-    const category = await Category.findById(parsedData.category).select(
+    category = await Category.findById(parsedData.category).select(
       "gstPercent noGst sizeChart sizeMode",
     );
+  }
+
+  const hasExplicitCustomGst =
+    (parsedData.gstPercent !== undefined &&
+      parsedData.gstPercent !== null &&
+      parsedData.gstPercent !== "" &&
+      !isNaN(Number(parsedData.gstPercent))) ||
+    parsedData.hasCustomGst === true ||
+    parsedData.hasCustomGst === "true";
+
+  if (hasExplicitCustomGst) {
+    parsedData.gstPercent = Math.max(0, Number(parsedData.gstPercent) || 0);
+    parsedData.hasCustomGst = true;
+  } else if (
+    parsedData.hasCustomGst === false ||
+    parsedData.hasCustomGst === "false" ||
+    parsedData.gstPercent === ""
+  ) {
+    parsedData.hasCustomGst = false;
     parsedData.gstPercent = category?.noGst
       ? 0
       : (category?.gstPercent || (await getGlobalTax()));
+  } else if (typeof product !== "undefined" && product?.hasCustomGst) {
+    parsedData.gstPercent = product.gstPercent;
+    parsedData.hasCustomGst = true;
+  } else {
+    parsedData.hasCustomGst = false;
+    parsedData.gstPercent = category?.noGst
+      ? 0
+      : (category?.gstPercent || (await getGlobalTax()));
+  }
 
-    if (!parsedData.sizeChart && category?.sizeChart) {
-      parsedData.sizeChart = category.sizeChart;
-    }
+  if (category && !parsedData.sizeChart && category.sizeChart) {
+    parsedData.sizeChart = category.sizeChart;
   }
 
   // Ensure newly created products have a size chart assigned
@@ -2060,7 +2116,12 @@ const bulkImportRowBasedService = async (files, userId) => {
         isNewArrival: isTrue(item.NewArrival),
         isCollection: isTrue(item.Collection),
         isStarred: isTrue(item.Starred),
-        gstPercent: categoryDoc?.noGst ? 0 : (categoryDoc?.gstPercent || (await getGlobalTax())),
+        gstPercent:
+          item.GST !== undefined && item.GST !== null && item.GST !== "" && !isNaN(Number(item.GST))
+            ? Math.max(0, Number(item.GST))
+            : categoryDoc?.noGst ? 0 : (categoryDoc?.gstPercent || (await getGlobalTax())),
+        hasCustomGst:
+          item.GST !== undefined && item.GST !== null && item.GST !== "" && !isNaN(Number(item.GST)),
         lowStockThreshold: Number(item.Threshold) || 5,
         brandInfo: item.BrandInfo || "",
         warranty: item.Warranty || "No Warranty",
