@@ -38,6 +38,11 @@ export const applyFilters = (
         filtered = filtered.filter((p) =>
           p.variants?.some((v) => values.includes(v.color?.name ?? ""))
         );
+      } else if (type === "rating") {
+        filtered = filtered.filter((p) => {
+          const pRating = Math.round(p.averageRating || 0);
+          return values.some((val) => Number(val) === pRating);
+        });
       } else if (type === "price") {
         filtered = filtered.filter((p) =>
           values.some((val) => {

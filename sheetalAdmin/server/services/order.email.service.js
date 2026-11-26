@@ -38,6 +38,59 @@ const buildItemRows = (items = []) =>
     })
     .join("");
 
+const computeTaxBreakdown = (items = [], discountPrice = 0) => {
+  const grossItemsTotal = items.reduce(
+    (acc, it) => acc + (Number(it.price) || 0) * (Number(it.quantity || it.qty) || 1),
+    0
+  );
+  const discount = Number(discountPrice) || 0;
+  const netItemsTotal = Math.max(0, grossItemsTotal - discount);
+  const discountRatio = grossItemsTotal > 0 ? netItemsTotal / grossItemsTotal : 1;
+
+  let totalTax = 0;
+  let totalSubtotalExclTax = 0;
+  const ratesUsed = [];
+
+  items.forEach((item) => {
+    const gstRate = Number(item.gstPercent || 0);
+    if (gstRate > 0 && !ratesUsed.includes(gstRate)) {
+      ratesUsed.push(gstRate);
+    }
+
+    const lineGross = (Number(item.price) || 0) * (Number(item.quantity || item.qty) || 1);
+    const lineNet = lineGross * discountRatio;
+    const lineExcl = gstRate > 0 ? lineNet / (1 + gstRate / 100) : lineNet;
+    const lineTax = lineNet - lineExcl;
+
+    totalSubtotalExclTax += lineExcl;
+    totalTax += lineTax;
+  });
+
+  totalSubtotalExclTax = Math.round(totalSubtotalExclTax * 100) / 100;
+  totalTax = Math.round(totalTax * 100) / 100;
+
+  if (totalTax > 0) {
+    totalSubtotalExclTax = Math.round((netItemsTotal - totalTax) * 100) / 100;
+  } else {
+    totalSubtotalExclTax = netItemsTotal;
+  }
+
+  const taxRateLabel =
+    ratesUsed.length === 1
+      ? `${ratesUsed[0].toFixed(ratesUsed[0] % 1 === 0 ? 0 : 2)}%`
+      : ratesUsed.length > 1
+        ? "GST"
+        : "0%";
+
+  return {
+    subtotalExclTax: totalSubtotalExclTax,
+    taxAmount: totalTax,
+    taxRateLabel,
+    hasTax: totalTax > 0,
+    netItemsTotal,
+  };
+};
+
 export const orderConfirmationTemplate = (data) => {
   const bannerMarkup = data.bannerUrl
     ? `<tr><td align="center" style="padding:0;"><img src="${data.bannerUrl}" alt="Studio By Sheetal" width="600" style="height:auto;display:block;border:0;"></td></tr>`
@@ -112,10 +165,21 @@ export const orderConfirmationTemplate = (data) => {
                                     <h3 style="margin:8px 0;font-size:18px;">Order Summary</h3>
                                   </td>
                                 </tr>
+                                ${
+                                  data.hasTax
+                                    ? `<tr>
+                                  <td style="border:1px solid #ddd;font-size:14px;">Subtotal (excl. tax):</td>
+                                  <td colspan="3" style="border:1px solid #ddd;font-size:14px;text-align:right;">${data.subtotalExclTax}</td>
+                                </tr>
                                 <tr>
+                                  <td style="border:1px solid #ddd;font-size:14px;">Tax (${data.taxRateLabel}):</td>
+                                  <td colspan="3" style="border:1px solid #ddd;font-size:14px;text-align:right;">+${data.taxAmount}</td>
+                                </tr>`
+                                    : `<tr>
                                   <td style="border:1px solid #ddd;font-size:14px;">Subtotal:</td>
                                   <td colspan="3" style="border:1px solid #ddd;font-size:14px;text-align:right;">${data.subtotal}</td>
-                                </tr>
+                                </tr>`
+                                }
                                 ${
                                   data.discount
                                     ? `<tr>
@@ -128,6 +192,14 @@ export const orderConfirmationTemplate = (data) => {
                                   <td style="border:1px solid #ddd;font-size:14px;">Shipping:</td>
                                   <td colspan="3" style="border:1px solid #ddd;font-size:14px;text-align:right;">${data.shipping}</td>
                                 </tr>
+                                ${
+                                  data.platformFee
+                                    ? `<tr>
+                                  <td style="border:1px solid #ddd;font-size:14px;">Platform Fee:</td>
+                                  <td colspan="3" style="border:1px solid #ddd;font-size:14px;text-align:right;">${data.platformFee}</td>
+                                </tr>`
+                                    : ""
+                                }
                                 <tr>
                                   <td style="border:1px solid #ddd;font-size:14px;"><strong>Total:</strong></td>
                                   <td colspan="3" style="border:1px solid #ddd;font-size:14px;text-align:right;"><strong>${data.total}</strong></td>
@@ -176,6 +248,11 @@ export const sendOrderConfirmationEmail = async ({ order, user }) => {
     total: formatCurrency((item.price || 0) * (item.quantity || 1)),
   }));
 
+  const taxBreakdown = computeTaxBreakdown(
+    order.orderItems || [],
+    order.discountPrice || 0,
+  );
+
   const shippingLines = buildAddressLines(order.shippingAddress);
   const bannerUrl =
     process.env.STORE_BANNER_URL || process.env.STORE_LOGO_URL || "";
@@ -197,11 +274,19 @@ export const sendOrderConfirmationEmail = async ({ order, user }) => {
       orderStatus: order.orderStatus || "Processing",
       items,
       subtotal: formatCurrency(order.itemsPrice || 0),
+      hasTax: taxBreakdown.hasTax,
+      subtotalExclTax: formatCurrency(taxBreakdown.subtotalExclTax),
+      taxAmount: formatCurrency(taxBreakdown.taxAmount),
+      taxRateLabel: taxBreakdown.taxRateLabel,
       discount:
         order.discountPrice > 0 ? formatCurrency(order.discountPrice) : null,
       couponCode: order.couponCode || "",
       shipping:
         order.shippingPrice > 0 ? formatCurrency(order.shippingPrice) : "FREE",
+      platformFee:
+        (order.platformFee || 0) > 0
+          ? formatCurrency(order.platformFee)
+          : null,
       total: formatCurrency(order.totalPrice || 0),
       shippingName: order.shippingAddress?.fullName || user.name || "Customer",
       shippingLine1: shippingLines[0] || "",
@@ -356,10 +441,21 @@ export const orderStatusUpdateTemplate = (data) => {
 
                             <table cellpadding="8" cellspacing="0" style="border-collapse:collapse;width:100%;margin-top:16px;background:#fafafa;border:1px solid #e5e7eb;">
                               <tbody>
+                                ${
+                                  data.hasTax
+                                    ? `<tr>
+                                  <td style="padding:10px 14px;font-size:14px;color:#4b5563;">Subtotal (excl. tax):</td>
+                                  <td style="padding:10px 14px;font-size:14px;text-align:right;color:#111827;font-weight:600;">${data.subtotalExclTax}</td>
+                                </tr>
                                 <tr>
+                                  <td style="padding:10px 14px;font-size:14px;color:#4b5563;">Tax (${data.taxRateLabel}):</td>
+                                  <td style="padding:10px 14px;font-size:14px;text-align:right;color:#111827;font-weight:600;">+${data.taxAmount}</td>
+                                </tr>`
+                                    : `<tr>
                                   <td style="padding:10px 14px;font-size:14px;color:#4b5563;">Active Items Subtotal:</td>
                                   <td style="padding:10px 14px;font-size:14px;text-align:right;color:#111827;font-weight:600;">${data.subtotal}</td>
-                                </tr>
+                                </tr>`
+                                }
                                 ${
                                   data.discount
                                     ? `<tr>
@@ -372,6 +468,14 @@ export const orderStatusUpdateTemplate = (data) => {
                                   <td style="padding:10px 14px;font-size:14px;color:#4b5563;">Shipping:</td>
                                   <td style="padding:10px 14px;font-size:14px;text-align:right;color:#111827;font-weight:600;">${data.shipping}</td>
                                 </tr>
+                                ${
+                                  data.platformFee
+                                    ? `<tr>
+                                  <td style="padding:10px 14px;font-size:14px;color:#4b5563;">Platform Fee:</td>
+                                  <td style="padding:10px 14px;font-size:14px;text-align:right;color:#111827;font-weight:600;">${data.platformFee}</td>
+                                </tr>`
+                                    : ""
+                                }
                                 <tr style="border-top:2px solid #e5e7eb;background:#f3f4f6;">
                                   <td style="padding:12px 14px;font-size:15px;color:#111827;font-weight:700;">Total Active Amount:</td>
                                   <td style="padding:12px 14px;font-size:16px;text-align:right;color:#111827;font-weight:700;">${data.total}</td>
@@ -512,6 +616,11 @@ export const sendOrderStatusUpdateEmail = async ({
     order.shippingInfo?.estimatedDelivery ||
     "";
 
+  const taxBreakdown = computeTaxBreakdown(
+    activeItems || [],
+    order.discountPrice || 0,
+  );
+
   await sendEmail({
     email: userEmail,
     subject,
@@ -526,6 +635,10 @@ export const sendOrderStatusUpdateEmail = async ({
       activeItems: formattedActiveItems,
       cancelledItems: formattedCancelledItems,
       subtotal: formatCurrency(activeSubtotal),
+      hasTax: taxBreakdown.hasTax,
+      subtotalExclTax: formatCurrency(taxBreakdown.subtotalExclTax),
+      taxAmount: formatCurrency(taxBreakdown.taxAmount),
+      taxRateLabel: taxBreakdown.taxRateLabel,
       discount:
         order.discountPrice > 0 ? formatCurrency(order.discountPrice) : null,
       couponCode: order.couponCode || "",
@@ -535,6 +648,10 @@ export const sendOrderStatusUpdateEmail = async ({
           : order.shippingPrice > 0
             ? formatCurrency(order.shippingPrice)
             : "FREE",
+      platformFee:
+        activeItems.length > 0 && (order.platformFee || 0) > 0
+          ? formatCurrency(order.platformFee)
+          : null,
       total: formatCurrency(finalTotal),
       shippingName: order.shippingAddress?.fullName || userName,
       shippingLine1: shippingLines[0] || "",

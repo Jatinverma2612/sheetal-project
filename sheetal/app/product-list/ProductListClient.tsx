@@ -269,8 +269,13 @@ const setViewMode = (mode: "grid" | "list") => {
   };
 
   const handleFilterChange = (type: string, value: string) => {
-    const filterLabel = `${type}: ${value}`;
-    const existing = activeFilters.find((f) => f.label === filterLabel);
+    const filterLabel =
+      type === "rating"
+        ? `${value} Star${Number(value) > 1 ? "s" : ""}`
+        : `${type}: ${value}`;
+    const existing = activeFilters.find(
+      (f) => f.type === type && f.value === value,
+    );
 
     // Price is the only single-select filter (one range at a time)
     // All other types including category support multiple selections
@@ -285,7 +290,11 @@ const setViewMode = (mode: "grid" | "list") => {
       }
     } else {
       if (existing) {
-        setActiveFilters(activeFilters.filter((f) => f.label !== filterLabel));
+        setActiveFilters(
+          activeFilters.filter(
+            (f) => !(f.type === type && f.value === value),
+          ),
+        );
       } else {
         setActiveFilters([
           ...activeFilters,

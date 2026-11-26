@@ -149,6 +149,7 @@ export default function OrderModal({
           }
         } catch (orderErr) {
           toast.error(orderErr?.message || "Failed to update order status");
+          return;
         }
       }
 

@@ -6,6 +6,7 @@ import { getProductDisplayPrice } from "../utils/productPricing";
 export interface FilterOptions {
   sizes: string[];
   colors: Array<{ name: string; code: string; count: number }>;
+  ratings: Array<{ rating: number; label: string; count: number }>;
   priceRanges: Array<{
     label: string;
     min: number;
@@ -57,6 +58,7 @@ export const normalizeSizeName = (name: string) => {
 export const getFilterOptions = (products: Product[]): FilterOptions => {
   const sizeSet = new Set<string>();
   const colorMap = new Map<string, { code: string; count: number }>();
+  const ratingMap = new Map<number, number>();
   const wearTypeMap = new Map<string, number>();
   const occasionMap = new Map<string, number>();
   const tagMap = new Map<string, number>();
@@ -154,6 +156,12 @@ export const getFilterOptions = (products: Product[]): FilterOptions => {
       const count = productTypeMap.get(item) || 0;
       productTypeMap.set(item, count + 1);
     });
+
+    // Collect ratings
+    const avgRating = Math.round(product.averageRating || 0);
+    if (avgRating >= 1 && avgRating <= 5) {
+      ratingMap.set(avgRating, (ratingMap.get(avgRating) || 0) + 1);
+    }
 
     // Collect subCategory
     if (product.subCategory) {
@@ -261,6 +269,12 @@ export const getFilterOptions = (products: Product[]): FilterOptions => {
 
   const priceRanges = generatePriceRanges(prices);
 
+  const ratings = [5, 4, 3, 2, 1].map((star) => ({
+    rating: star,
+    label: `${star} Star${star > 1 ? "s" : ""}`,
+    count: ratingMap.get(star) || 0,
+  }));
+
   const availability = [
     { label: "In Stock", count: inStockCount },
     { label: "Low Stock (≤10)", count: lowStockCount },
@@ -269,6 +283,7 @@ export const getFilterOptions = (products: Product[]): FilterOptions => {
   return {
     sizes,
     colors,
+    ratings,
     priceRanges,
     availability,
     wearTypes,
@@ -361,6 +376,7 @@ export const useProductFilters = (
 
     result.sizes = getOptionsForType("size").sizes;
     result.colors = getOptionsForType("color").colors;
+    result.ratings = getOptionsForType("rating").ratings;
     result.categories = getOptionsForType("category").categories;
     result.subCategories = getOptionsForType("subCategory").subCategories;
     result.priceRanges = getOptionsForType("price").priceRanges;

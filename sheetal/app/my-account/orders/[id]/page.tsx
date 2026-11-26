@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useMemo } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -28,6 +28,8 @@ interface OrderItem {
     image: string;
     price: number;
     quantity: number;
+    gstPercent?: number;
+    hsnCode?: string;
     isReviewed?: boolean;
     itemStatus?: OrderStatus;
     review?: {
@@ -45,6 +47,7 @@ interface RawOrder {
     totalPrice: number;
     itemsPrice: number;
     shippingPrice: number;
+    platformFee?: number;
     taxPrice: number;
     discountPrice?: number;
     couponCode?: string;
@@ -497,6 +500,66 @@ const OrderDetailPage = () => {
     const [showTracking, setShowTracking] = useState(false);
     const [reviewItem, setReviewItem] = useState<OrderItem | null>(null);
 
+    const taxBreakdown = useMemo(() => {
+        if (!order || !Array.isArray(order.orderItems) || order.orderItems.length === 0) {
+            return {
+                subtotalExclTax: order?.itemsPrice || 0,
+                taxAmount: 0,
+                taxRateLabel: "0%",
+                hasTax: false,
+            };
+        }
+
+        const grossItemsTotal =
+            order.itemsPrice ||
+            order.orderItems.reduce((acc, it) => acc + (Number(it.price) || 0) * (Number(it.quantity) || 1), 0) ||
+            0;
+        const discount = Number(order.discountPrice) || 0;
+        const netItemsTotal = Math.max(0, grossItemsTotal - discount);
+        const discountRatio = grossItemsTotal > 0 ? netItemsTotal / grossItemsTotal : 1;
+
+        let totalTax = 0;
+        let totalSubtotalExclTax = 0;
+        const ratesUsed: number[] = [];
+
+        order.orderItems.forEach((item) => {
+            const gstRate = Number(item.gstPercent || 0);
+            if (gstRate > 0 && !ratesUsed.includes(gstRate)) {
+                ratesUsed.push(gstRate);
+            }
+            const lineGross = (Number(item.price) || 0) * (Number(item.quantity) || 1);
+            const lineNet = lineGross * discountRatio;
+            const lineExcl = gstRate > 0 ? lineNet / (1 + gstRate / 100) : lineNet;
+            const lineTax = lineNet - lineExcl;
+
+            totalSubtotalExclTax += lineExcl;
+            totalTax += lineTax;
+        });
+
+        totalSubtotalExclTax = Math.round(totalSubtotalExclTax * 100) / 100;
+        totalTax = Math.round(totalTax * 100) / 100;
+
+        if (totalTax > 0) {
+            totalSubtotalExclTax = Math.round((netItemsTotal - totalTax) * 100) / 100;
+        } else {
+            totalSubtotalExclTax = netItemsTotal;
+        }
+
+        const taxRateLabel =
+            ratesUsed.length === 1
+                ? `${ratesUsed[0].toFixed(ratesUsed[0] % 1 === 0 ? 0 : 2)}%`
+                : ratesUsed.length > 1
+                    ? "GST"
+                    : "0%";
+
+        return {
+            subtotalExclTax: totalSubtotalExclTax,
+            taxAmount: totalTax,
+            taxRateLabel,
+            hasTax: totalTax > 0,
+        };
+    }, [order]);
+
     const fetchOrder = async () => {
         if (!orderId) return;
         setLoading(true);
@@ -571,11 +634,55 @@ const OrderDetailPage = () => {
         normalizedStatus === "Exchanged" ||
         normalizedStatus === "Return Requested";
 
+    const isDelivered =
+        order.orderStatus === "Delivered" ||
+        order.orderItems?.some((it) => it.itemStatus === "Delivered");
+
     return (
         <div className="ml-0 lg:ml-20 w-full lg:w-160 font-[family-name:var(--font-montserrat)]">
 
-            {/* ── Help button (top right) ── */}
-            <div className="flex justify-end mb-3">
+            {/* ── Top bar: Help button & Download Invoice (if delivered) ── */}
+            <div className="flex justify-between items-center mb-3">
+                {isDelivered ? (
+                    <a
+                        href={`/checkout/download-invoice?orderId=${encodeURIComponent(order._id)}&auto=true`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            const url = `/checkout/download-invoice?orderId=${encodeURIComponent(order._id)}&auto=true`;
+                            try {
+                                const win = window.open(url, "_blank", "noopener,noreferrer");
+                                if (!win || win.closed || typeof win.closed === "undefined") {
+                                    window.location.href = url;
+                                }
+                                e.preventDefault();
+                            } catch {
+                                window.location.href = url;
+                                e.preventDefault();
+                            }
+                        }}
+                        className="text-xs font-semibold text-gray-800 hover:text-black border border-gray-300 hover:border-gray-900 rounded-lg px-3 py-1.5 transition flex items-center gap-1.5 bg-white shadow-sm cursor-pointer"
+                    >
+                        <svg
+                            width="13"
+                            height="13"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                        >
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                            <polyline points="7 10 12 15 17 10" />
+                            <line x1="12" y1="15" x2="12" y2="3" />
+                        </svg>
+                        Download Invoice
+                    </a>
+                ) : (
+                    <div />
+                )}
                 <a
                     href="https://api.whatsapp.com/send?phone=919958813913"
                     target="_blank"
@@ -867,17 +974,40 @@ const OrderDetailPage = () => {
 
                     {/* Price rows with thin dividers */}
                     <div className="divide-y divide-gray-100">
-                        <div className="flex justify-between items-center py-2.5 text-sm text-gray-600">
-                            <span>Listing Price</span>
-                            <span>₹{order.itemsPrice.toLocaleString("en-IN")}</span>
-                        </div>
-                        {order.discountPrice != null && order.discountPrice > 0 && (
-                            <div className="flex justify-between items-center py-2.5 text-sm text-green-600 font-medium">
-                                <span>
-                                    Discount{order.couponCode ? ` (${order.couponCode})` : ""}
-                                </span>
-                                <span>-₹{order.discountPrice.toLocaleString("en-IN")}</span>
-                            </div>
+                        {taxBreakdown.hasTax ? (
+                            <>
+                                <div className="flex justify-between items-center py-2.5 text-sm text-gray-600">
+                                    <span>Subtotal (excl. tax)</span>
+                                    <span>₹{taxBreakdown.subtotalExclTax.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                                </div>
+                                <div className="flex justify-between items-center py-2.5 text-sm text-gray-600">
+                                    <span>Tax ({taxBreakdown.taxRateLabel})</span>
+                                    <span>+₹{taxBreakdown.taxAmount.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                                </div>
+                                {order.discountPrice != null && order.discountPrice > 0 && (
+                                    <div className="flex justify-between items-center py-2.5 text-sm text-green-600 font-medium">
+                                        <span>
+                                            Discount{order.couponCode ? ` (${order.couponCode})` : ""}
+                                        </span>
+                                        <span>-₹{order.discountPrice.toLocaleString("en-IN")}</span>
+                                    </div>
+                                )}
+                            </>
+                        ) : (
+                            <>
+                                <div className="flex justify-between items-center py-2.5 text-sm text-gray-600">
+                                    <span>Listing Price</span>
+                                    <span>₹{order.itemsPrice.toLocaleString("en-IN")}</span>
+                                </div>
+                                {order.discountPrice != null && order.discountPrice > 0 && (
+                                    <div className="flex justify-between items-center py-2.5 text-sm text-green-600 font-medium">
+                                        <span>
+                                            Discount{order.couponCode ? ` (${order.couponCode})` : ""}
+                                        </span>
+                                        <span>-₹{order.discountPrice.toLocaleString("en-IN")}</span>
+                                    </div>
+                                )}
+                            </>
                         )}
                         {order.shippingPrice > 0 && (
                             <div className="flex justify-between items-center py-2.5 text-sm text-gray-600">
@@ -891,10 +1021,10 @@ const OrderDetailPage = () => {
                                 <span className="text-green-600 font-medium">FREE</span>
                             </div>
                         )}
-                        {order.taxPrice > 0 && (
+                        {(order.platformFee || 0) > 0 && (
                             <div className="flex justify-between items-center py-2.5 text-sm text-gray-600">
-                                <span>Tax</span>
-                                <span>₹{order.taxPrice.toLocaleString("en-IN")}</span>
+                                <span>Platform Fee</span>
+                                <span>₹{(order.platformFee || 0).toLocaleString("en-IN")}</span>
                             </div>
                         )}
 
@@ -925,13 +1055,51 @@ const OrderDetailPage = () => {
             </div>
 
 
-            {/* ── Order ID bottom ── */}
-            <div className="flex items-center py-4 border-t border-gray-100">
+            {/* ── Order ID bottom & Download Invoice (if delivered) ── */}
+            <div className="flex flex-wrap justify-between items-center py-4 border-t border-gray-100 gap-2">
                 <p className="text-xs text-gray-500">
                     <strong className="text-gray-800">Order ID #</strong>{" "}
                     <span className="font-mono text-gray-600">{order._id}</span>
                     <CopyButton text={order._id} />
                 </p>
+                {isDelivered && (
+                    <a
+                        href={`/checkout/download-invoice?orderId=${encodeURIComponent(order._id)}&auto=true`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            const url = `/checkout/download-invoice?orderId=${encodeURIComponent(order._id)}&auto=true`;
+                            try {
+                                const win = window.open(url, "_blank", "noopener,noreferrer");
+                                if (!win || win.closed || typeof win.closed === "undefined") {
+                                    window.location.href = url;
+                                }
+                                e.preventDefault();
+                            } catch {
+                                window.location.href = url;
+                                e.preventDefault();
+                            }
+                        }}
+                        className="text-xs font-semibold text-gray-800 hover:text-black border border-gray-300 hover:border-gray-900 rounded-lg px-3 py-1.5 transition flex items-center gap-1.5 bg-white shadow-sm cursor-pointer"
+                    >
+                        <svg
+                            width="13"
+                            height="13"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                        >
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                            <polyline points="7 10 12 15 17 10" />
+                            <line x1="12" y1="15" x2="12" y2="3" />
+                        </svg>
+                        Download Invoice
+                    </a>
+                )}
             </div>
 
             {/* ── Shop more — full-width bordered button ── */}

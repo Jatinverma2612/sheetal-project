@@ -353,6 +353,8 @@ export const getAllProductsService = async (queryStr) => {
     minPrice,
     maxPrice,
     ids,
+    rating,
+    minRating,
   } = queryStr;
 
   const skip = (Number(page) - 1) * Number(limit);
@@ -467,6 +469,12 @@ export const getAllProductsService = async (queryStr) => {
     filter.fabric = {
       $in: fabricList.map((f) => new RegExp(`^${f.trim()}$`, "i")),
     };
+  }
+
+  if (rating != null && rating !== "") {
+    filter.averageRating = { $gte: Number(rating) };
+  } else if (minRating != null && minRating !== "") {
+    filter.averageRating = { $gte: Number(minRating) };
   }
 
   if (minPrice != null || maxPrice != null) {

@@ -16,7 +16,8 @@ export const createCODOrder = async (
   pricing: {
     itemsPrice: number;
     shippingPrice: number;
-    taxPrice: number;
+    platformFee?: number;
+    taxPrice?: number;
     totalPrice: number;
   },
   buyNowItems?: object[],
@@ -55,18 +56,21 @@ export const createCODOrder = async (
 
 /**
  * Fetches paginated orders for the currently logged-in customer.
- * @param page   - 1-based page number (default 1)
- * @param limit  - Items per page (default 10)
- * @param status - Optional order status filter (Processing | Shipped | Delivered | Cancelled | Returned)
+ * @param page      - 1-based page number (default 1)
+ * @param limit     - Items per page (default 10)
+ * @param status    - Optional order status filter (Processing | Shipped | Delivered | Cancelled | Returned)
+ * @param startDate - Optional ISO date string to filter orders placed on or after this date
  * @returns API response: { success, data: { orders, totalOrders, currentPage, totalPages, hasNextPage, hasPrevPage }, message }
  */
 export const getMyOrders = async (
   page: number = 1,
   limit: number = 50,
   status?: string,
+  startDate?: string,
 ) => {
   let url = `/orders/my-orders?page=${page}&limit=${limit}`;
   if (status && status !== "all") url += `&status=${status}`;
+  if (startDate) url += `&startDate=${encodeURIComponent(startDate)}`;
   return apiFetch(url, { method: "GET" });
 };
 

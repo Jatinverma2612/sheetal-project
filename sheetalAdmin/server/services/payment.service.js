@@ -111,7 +111,10 @@ export const createPaymentLinkService = async (
   const isBuyNow = Array.isArray(buyNowItems) && buyNowItems.length > 0;
   const cart = isBuyNow
     ? null
-    : await Cart.findOne({ user: userId }).populate("items.product");
+    : await Cart.findOne({ user: userId }).populate({
+        path: "items.product",
+        populate: { path: "category", select: "gstPercent hsnCode noGst" },
+      });
   const sourceItems = isBuyNow
     ? buyNowItems
     : Array.isArray(cartItems) && cartItems.length > 0
@@ -141,6 +144,11 @@ export const createPaymentLinkService = async (
   if (!paymentMethodCheck.valid) {
     throw ErrorResponse(paymentMethodCheck.message, 400);
   }
+
+  // Fetch settings for tax and fees
+  const settings = await Settings.findOne().lean();
+  const globalTax = Number(settings?.taxPercentage || 0);
+  const globalHsn = String(settings?.globalHsnCode || "");
 
   // 2. Calculate Total Amount
   let totalPrice = 0;
@@ -186,13 +194,39 @@ export const createPaymentLinkService = async (
 
     totalPrice += productPrice * quantity;
 
+    const itemGst =
+      item.gstPercent !== undefined &&
+      item.gstPercent !== null &&
+      !isNaN(Number(item.gstPercent)) &&
+      Number(item.gstPercent) > 0
+        ? Number(item.gstPercent)
+        : product.category?.noGst
+          ? 0
+          : product.gstPercent !== undefined &&
+              product.gstPercent !== null &&
+              Number(product.gstPercent) > 0
+            ? Number(product.gstPercent)
+            : product.category?.gstPercent !== undefined &&
+                product.category?.gstPercent !== null &&
+                Number(product.category.gstPercent) > 0
+              ? Number(product.category.gstPercent)
+              : globalTax;
+
+    const itemHsn =
+      item.hsnCode ||
+      product.hsnCode ||
+      product.category?.hsnCode ||
+      globalHsn ||
+      "";
+
     orderItems.push({
       product: product._id,
       name: product.name,
       image: product.mainImage?.url || item.variantImage || "",
       price: productPrice,
       quantity,
-      gstPercent: product.gstPercent || 0,
+      gstPercent: Number(itemGst) || 0,
+      hsnCode: String(itemHsn || ""),
       itemStatus: "Processing",
       inventoryAdjusted: false,
       variantId: item.variantId || item.variant?._id || null,
@@ -209,7 +243,6 @@ export const createPaymentLinkService = async (
   let shippingPrice = 0;
   let platformFee = 0;
 
-  const settings = await Settings.findOne(); // Fetch global settings
   if (settings) {
     platformFee = settings.platformFee || 0;
 
@@ -230,8 +263,24 @@ export const createPaymentLinkService = async (
   }
 
   const couponDiscount = Number(couponData.discountPrice) || 0;
+  const grossItemsPrice = totalPrice;
+  const netItemsPrice = Math.max(0, grossItemsPrice - couponDiscount);
+  const discountRatio = grossItemsPrice > 0 ? netItemsPrice / grossItemsPrice : 1;
+
+  let calculatedTaxPrice = 0;
+  orderItems.forEach((it) => {
+    const rate = Number(it.gstPercent || 0);
+    if (rate > 0) {
+      const netLine =
+        (Number(it.price) || 0) * (Number(it.quantity) || 1) * discountRatio;
+      const excl = netLine / (1 + rate / 100);
+      calculatedTaxPrice += netLine - excl;
+    }
+  });
+  calculatedTaxPrice = Math.round(calculatedTaxPrice * 100) / 100;
+
   const finalAmount =
-    Math.max(0, totalPrice - couponDiscount) + shippingPrice + platformFee;
+    netItemsPrice + shippingPrice + platformFee;
 
   await validateInventoryForOrderItems(orderItems);
 
@@ -256,10 +305,11 @@ export const createPaymentLinkService = async (
     },
     couponId: couponData.couponId || null,
     couponCode: couponData.couponCode || "",
-    discountPrice: Number(couponData.discountPrice) || 0,
+    discountPrice: couponDiscount,
     itemsPrice: totalPrice,
     shippingPrice: shippingPrice,
-    taxPrice: platformFee, // Using taxPrice field for platformFee if no specific field exists, or add to schema
+    platformFee: platformFee,
+    taxPrice: calculatedTaxPrice,
     totalPrice: finalAmount,
     recoverySource: finalRecoverySource,
     recoveryStage: finalRecoveryStage,

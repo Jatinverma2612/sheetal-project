@@ -52,6 +52,7 @@ interface RawOrder {
   totalPrice: number;
   itemsPrice: number;
   shippingPrice: number;
+  platformFee?: number;
   taxPrice: number;
   paymentInfo: {
     id?: string;
@@ -953,22 +954,66 @@ const OrderCard = ({
     order.status !== "Returned" &&
     cancellableItems.length > 0;
 
+  const isDelivered =
+    order.status === "Delivered" ||
+    order.items.some((it) => it.status === "Delivered");
+
   return (
     <div className="border border-gray-400 bg-transparent mb-6 overflow-hidden rounded-md p-6">
-      {/* ── Order ID strip & Main Cancel Order button ── */}
+      {/* ── Order ID strip & Main Cancel Order button / Download Invoice ── */}
       <div className="flex flex-wrap justify-between items-center px-0 py-1.5 mb-2 gap-2">
         <p className="text-xs text-gray-500">
           <span className="font-semibold text-gray-700">Order ID #</span>{" "}
           {order.id}
         </p>
-        {canCancelEntireOrder && (
-          <button
-            onClick={onCancelEntireOrder}
-            className="text-xs font-semibold text-red-600 hover:text-white hover:bg-red-600 border border-red-300 hover:border-red-600 rounded px-2.5 py-1 transition cursor-pointer"
-          >
-            {order.items.length > 1 ? "Cancel Entire Order" : "Cancel Order"}
-          </button>
-        )}
+        <div className="flex items-center gap-2">
+          {isDelivered && (
+            <a
+              href={`/checkout/download-invoice?orderId=${encodeURIComponent(order.id)}&auto=true`}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => {
+                e.stopPropagation();
+                const url = `/checkout/download-invoice?orderId=${encodeURIComponent(order.id)}&auto=true`;
+                try {
+                  const win = window.open(url, "_blank", "noopener,noreferrer");
+                  if (!win || win.closed || typeof win.closed === "undefined") {
+                    window.location.href = url;
+                  }
+                  e.preventDefault();
+                } catch {
+                  window.location.href = url;
+                  e.preventDefault();
+                }
+              }}
+              className="text-xs font-semibold text-gray-800 hover:text-black border border-gray-300 hover:border-gray-900 rounded-lg px-3 py-1.5 transition flex items-center gap-1.5 bg-white shadow-sm cursor-pointer"
+            >
+              <svg
+                width="13"
+                height="13"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+              Download Invoice
+            </a>
+          )}
+          {canCancelEntireOrder && (
+            <button
+              onClick={onCancelEntireOrder}
+              className="text-xs font-semibold text-red-600 hover:text-white hover:bg-red-600 border border-red-300 hover:border-red-600 rounded px-2.5 py-1 transition cursor-pointer"
+            >
+              {order.items.length > 1 ? "Cancel Entire Order" : "Cancel Order"}
+            </button>
+          )}
+        </div>
       </div>
 
     {/* ── Per-item blocks ── */}
@@ -1169,11 +1214,21 @@ const OrdersPage = () => {
 
   // ── Fetch ──────────────────────────────────────────────────────────────────
   const fetchOrders = useCallback(
-    async (page: number, status: string) => {
+    async (
+      page: number = currentPage,
+      status: string = statusFilter,
+      time: string = timeMonths,
+    ) => {
       setLoading(true);
       setError(null);
       try {
-        const res = await getMyOrders(page, PAGE_SIZE, status);
+        let startDate: string | undefined = undefined;
+        if (time !== "all") {
+          const cutoff = new Date();
+          cutoff.setMonth(cutoff.getMonth() - Number(time));
+          startDate = cutoff.toISOString();
+        }
+        const res = await getMyOrders(page, PAGE_SIZE, status, startDate);
         if (res.success && res.data) {
           const { orders: raw, totalOrders: total, totalPages: pages } =
             res.data;
@@ -1189,13 +1244,13 @@ const OrdersPage = () => {
         setLoading(false);
       }
     },
-    [],
+    [currentPage, statusFilter, timeMonths],
   );
 
-  // Re-fetch whenever page or status filter changes
+  // Re-fetch whenever page, status filter, or time filter changes
   useEffect(() => {
-    fetchOrders(currentPage, statusFilter);
-  }, [currentPage, statusFilter, fetchOrders]);
+    fetchOrders(currentPage, statusFilter, timeMonths);
+  }, [currentPage, statusFilter, timeMonths, fetchOrders]);
 
   const handleBuyAgain = (item: UIOrderItem) => {
     const buyNowItem = {
@@ -1225,18 +1280,20 @@ const OrdersPage = () => {
     setCurrentPage(1);
   };
 
-  // ── Client-side filtering (search + time) ─────────────────────────────────
+  // Reset to page 1 when time filter changes
+  const handleTimeChange = (val: string) => {
+    setTimeMonths(val);
+    setCurrentPage(1);
+  };
+
+  // ── Client-side filtering (search) ─────────────────────────────────────────
   const visibleOrders = orders.filter((order) => {
-    // Time filter (applied on fetched data)
-    if (timeMonths !== "all") {
-      const cutoff = new Date();
-      cutoff.setMonth(cutoff.getMonth() - Number(timeMonths));
-      if (new Date(order.placedAt) < cutoff) return false;
-    }
     // Search filter
     if (search.trim()) {
       const q = search.toLowerCase();
-      const matchId = order.orderId.toLowerCase().includes(q) || order.id.toLowerCase().includes(q);
+      const matchId =
+        order.orderId.toLowerCase().includes(q) ||
+        order.id.toLowerCase().includes(q);
       const matchItem = order.items.some((i) =>
         i.name.toLowerCase().includes(q),
       );
@@ -1290,11 +1347,11 @@ const OrdersPage = () => {
             {totalOrders === 1 ? "order" : "orders"} placed in
           </span>
 
-          {/* Time filter (client-side) */}
+          {/* Time filter (server-side) */}
           <div className="relative">
             <select
               value={timeMonths}
-              onChange={(e) => setTimeMonths(e.target.value)}
+              onChange={(e) => handleTimeChange(e.target.value)}
               className="appearance-none bg-white border border-gray-200 rounded-lg pl-7 pr-14 py-1.5 text-sm text-gray-700 focus:outline-none focus:ring-1 focus:ring-[#a97f0f] cursor-pointer"
             >
               {TIME_FILTER_OPTIONS.map((o) => (
@@ -1331,7 +1388,7 @@ const OrdersPage = () => {
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>
             {error}
             <button
-              onClick={() => fetchOrders(currentPage, statusFilter)}
+              onClick={() => fetchOrders(currentPage, statusFilter, timeMonths)}
               className="ml-auto text-xs font-semibold underline cursor-pointer hover:text-red-800"
             >
               Retry
@@ -1451,7 +1508,7 @@ const OrdersPage = () => {
                   : ord
               )
             );
-            fetchOrders(currentPage, statusFilter);
+            fetchOrders(currentPage, statusFilter, timeMonths);
           }}
         />
       )}
@@ -1481,7 +1538,7 @@ const OrdersPage = () => {
                 };
               })
             );
-            fetchOrders(currentPage, statusFilter);
+            fetchOrders(currentPage, statusFilter, timeMonths);
           }}
         />
       )}
@@ -1489,7 +1546,7 @@ const OrdersPage = () => {
         <ReviewModal
           item={reviewItem}
           onClose={() => setReviewItem(null)}
-          onSuccess={() => fetchOrders(currentPage, statusFilter)}
+          onSuccess={() => fetchOrders(currentPage, statusFilter, timeMonths)}
         />
       )}
       {returnTarget && (
@@ -1505,7 +1562,7 @@ const OrdersPage = () => {
                   : ord
               )
             );
-            fetchOrders(currentPage, statusFilter);
+            fetchOrders(currentPage, statusFilter, timeMonths);
           }}
         />
       )}

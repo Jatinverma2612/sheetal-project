@@ -80,6 +80,53 @@ const CheckboxRow = React.memo(({
 ));
 CheckboxRow.displayName = "CheckboxRow";
 
+const RatingCheckboxRow = React.memo(({
+  id,
+  checked,
+  onChange,
+  rating,
+  label,
+  count,
+}: {
+  id: string;
+  checked: boolean;
+  onChange: () => void;
+  rating: number;
+  label: string;
+  count?: number;
+}) => (
+  <div className="flex items-center gap-3 group cursor-pointer">
+    <input
+      type="checkbox"
+      id={id}
+      checked={checked}
+      onChange={onChange}
+      className="w-4 h-4 accent-[#bd9951] border-gray-300 rounded cursor-pointer"
+    />
+    <label
+      htmlFor={id}
+      className="text-sm cursor-pointer flex items-center gap-2 group-hover:text-black transition-colors font-[family-name:var(--font-montserrat)]"
+    >
+      <div className="flex items-center gap-0.5">
+        {[...Array(5)].map((_, i) => (
+          <svg
+            key={i}
+            className={`w-3.5 h-3.5 ${
+              i < rating ? "text-[#f59e0b] fill-[#f59e0b]" : "text-gray-300 fill-gray-200"
+            }`}
+            viewBox="0 0 20 20"
+          >
+            <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+          </svg>
+        ))}
+      </div>
+      <span>{label}</span>
+      {count !== undefined && <span className="text-gray-400">({count})</span>}
+    </label>
+  </div>
+));
+RatingCheckboxRow.displayName = "RatingCheckboxRow";
+
 const FilterSection = React.memo(({
   id,
   title,
@@ -419,6 +466,33 @@ const ProductFilterBar: React.FC<ProductFilterBarProps> = ({
                 ))}
               </FilterSection>
             )}
+
+            {/* Rating — always visible across all categories (including new categories) */}
+            <FilterSection
+              id="rating"
+              title="Customer Rating"
+              isOpen={openSections.includes("rating")}
+              onToggle={toggleSection}
+            >
+              {(filterOptions.ratings && filterOptions.ratings.length > 0
+                ? filterOptions.ratings
+                : [5, 4, 3, 2, 1].map((star) => ({
+                    rating: star,
+                    label: `${star} Star${star > 1 ? "s" : ""}`,
+                    count: 0,
+                  }))
+              ).map((r, idx) => (
+                <RatingCheckboxRow
+                  key={idx}
+                  id={`f-rating-${idx}`}
+                  checked={isFilterSelected("rating", String(r.rating))}
+                  onChange={() => onFilterChange("rating", String(r.rating))}
+                  rating={r.rating}
+                  label={r.label}
+                  count={r.count}
+                />
+              ))}
+            </FilterSection>
 
             {/* Price */}
             {filterOptions.priceRanges.length > 0 && (

@@ -11,7 +11,7 @@ import {
 export const createOrder = async (req, res, next) => {
   try {
     const data = await orderService.createOrderService(req.body, req.user);
-    return successResponse(res, 201, data, "Order place ho gaya successfully!");
+    return successResponse(res, 201, data, "Order placed successfully!");
   } catch (error) {
     next(error);
   }

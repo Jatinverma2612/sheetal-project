@@ -15,6 +15,7 @@ const orderSchema = new mongoose.Schema(
         price: { type: Number, required: true },
         quantity: { type: Number, required: true },
         gstPercent: { type: Number, default: 0 },
+        hsnCode: { type: String, default: "" },
         itemStatus: {
           type: String,
           enum: [
@@ -88,6 +89,7 @@ const orderSchema = new mongoose.Schema(
     couponUsageConfirmed: { type: Boolean, default: false },
     itemsPrice: { type: Number, default: 0 },
     taxPrice: { type: Number, default: 0 },
+    platformFee: { type: Number, default: 0 },
     shippingPrice: { type: Number, default: 0 },
     totalPrice: { type: Number, default: 0 },
     recoverySource: {

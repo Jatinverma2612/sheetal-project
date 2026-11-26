@@ -9,10 +9,10 @@ export const deleteFile = async (filePath) => {
   try {
     const fullPath = path.resolve(process.cwd(), filePath);
     await fs.unlink(fullPath);
-    logger.info(`File successfully delete hui: ${filePath}`);
+    logger.info(`File successfully deleted: ${filePath}`);
   } catch (err) {
     if (err.code !== "ENOENT") {
-      logger.error(`File delete karne mein error: ${err.message}`);
+      logger.error(`Error deleting file: ${err.message}`);
     }
   }
 };

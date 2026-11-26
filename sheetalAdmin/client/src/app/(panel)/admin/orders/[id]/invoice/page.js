@@ -53,6 +53,89 @@ const formatAddressLines = (address = emptyAddress) => {
   return lines.length > 0 ? lines : ["Not configured"];
 };
 
+const computeTaxBreakdown = (order) => {
+  if (!order || !Array.isArray(order.orderItems) || order.orderItems.length === 0) {
+    return {
+      subtotalExclTax: 0,
+      taxAmount: 0,
+      taxRateLabel: "0%",
+      hasTax: false,
+      netItemsTotal: 0,
+    };
+  }
+
+  const grossItemsTotal =
+    order.itemsPrice ||
+    order.orderItems.reduce(
+      (acc, it) => acc + (Number(it.price) || 0) * (Number(it.quantity) || 1),
+      0
+    ) ||
+    0;
+  const discount = Number(order.discountPrice) || 0;
+  const netItemsTotal = Math.max(0, grossItemsTotal - discount);
+  const discountRatio =
+    grossItemsTotal > 0 ? netItemsTotal / grossItemsTotal : 1;
+
+  let totalTax = 0;
+  let totalSubtotalExclTax = 0;
+  const ratesUsed = [];
+
+  order.orderItems.forEach((item) => {
+    const gstRate =
+      item.gstPercent !== undefined &&
+      item.gstPercent !== null &&
+      Number(item.gstPercent) > 0
+        ? Number(item.gstPercent)
+        : item.product?.gstPercent !== undefined &&
+            item.product?.gstPercent !== null &&
+            Number(item.product.gstPercent) > 0
+          ? Number(item.product.gstPercent)
+          : item.product?.category?.gstPercent !== undefined &&
+              item.product?.category?.gstPercent !== null &&
+              Number(item.product.category.gstPercent) > 0
+            ? Number(item.product.category.gstPercent)
+            : 0;
+
+    if (gstRate > 0 && !ratesUsed.includes(gstRate)) {
+      ratesUsed.push(gstRate);
+    }
+
+    const lineGross = (Number(item.price) || 0) * (Number(item.quantity) || 1);
+    const lineNet = lineGross * discountRatio;
+    const lineExcl =
+      gstRate > 0 ? lineNet / (1 + gstRate / 100) : lineNet;
+    const lineTax = lineNet - lineExcl;
+
+    totalSubtotalExclTax += lineExcl;
+    totalTax += lineTax;
+  });
+
+  totalSubtotalExclTax = Math.round(totalSubtotalExclTax * 100) / 100;
+  totalTax = Math.round(totalTax * 100) / 100;
+
+  if (totalTax > 0) {
+    totalSubtotalExclTax =
+      Math.round((netItemsTotal - totalTax) * 100) / 100;
+  } else {
+    totalSubtotalExclTax = netItemsTotal;
+  }
+
+  const taxRateLabel =
+    ratesUsed.length === 1
+      ? `${ratesUsed[0].toFixed(ratesUsed[0] % 1 === 0 ? 0 : 2)}%`
+      : ratesUsed.length > 1
+        ? "GST"
+        : "0%";
+
+  return {
+    subtotalExclTax: totalSubtotalExclTax,
+    taxAmount: totalTax,
+    taxRateLabel,
+    hasTax: totalTax > 0,
+    netItemsTotal,
+  };
+};
+
 function AdminInvoicePageInner() {
   const router = useRouter();
   const params = useParams();
@@ -190,6 +273,7 @@ function AdminInvoicePageInner() {
   const orderDate = fmtDate(order.createdAt);
   const invoiceNumber = `I${shortId(order._id)}`;
   const paymentMode = formatPaymentMode(order.paymentInfo);
+  const taxBreakdown = computeTaxBreakdown(order);
   const shippingAddressLines = [
     order.shippingAddress?.addressLine1,
     [
@@ -382,14 +466,25 @@ function AdminInvoicePageInner() {
                                 </thead>
                                 <tbody>
                                   {order.orderItems.map((item) => {
+                                    const gstRate =
+                                      item.gstPercent !== undefined &&
+                                      item.gstPercent !== null &&
+                                      item.gstPercent > 0
+                                        ? item.gstPercent
+                                        : item.product?.gstPercent !== undefined &&
+                                            item.product?.gstPercent !== null &&
+                                            item.product.gstPercent > 0
+                                          ? item.product.gstPercent
+                                          : item.product?.category?.gstPercent !== undefined &&
+                                              item.product?.category?.gstPercent !== null &&
+                                              item.product.category.gstPercent > 0
+                                            ? item.product.category.gstPercent
+                                            : 0;
                                     const hsn =
+                                      item.hsnCode ||
                                       item.product?.category?.hsnCode ||
                                       globalHsnCode ||
                                       "—";
-                                    const gstRate =
-                                      item.gstPercent ||
-                                      item.product?.gstPercent ||
-                                      0;
                                     const totalAmount =
                                       item.price * item.quantity;
                                     return (
@@ -462,47 +557,71 @@ function AdminInvoicePageInner() {
                                       {paymentMode}
                                     </td>
                                     <td className="border-y border-[#ccc] text-[16px] leading-[1.55em] text-left text-[#111111]">
+                                      {order.discountPrice > 0 && (
+                                        <>
+                                          <p className="text-[#111111] text-[16px] my-4">
+                                            Amount:
+                                          </p>
+                                          <p className="text-[#111111] text-[16px] my-4">
+                                            Discount:
+                                          </p>
+                                        </>
+                                      )}
                                       <p className="text-[#111111] text-[16px] my-4">
-                                        Amount:
+                                        Subtotal (excl. tax):
                                       </p>
-                                      <p className="text-[#111111] text-[16px] my-4">
-                                        Discount:
-                                      </p>
+                                      {taxBreakdown.hasTax && (
+                                        <p className="text-[#111111] text-[16px] my-4">
+                                          Tax ({taxBreakdown.taxRateLabel}):
+                                        </p>
+                                      )}
                                       <p className="text-[#111111] text-[16px] my-4 border-b border-gray-200 pb-2">
                                         Sub Total:
                                       </p>
                                       <p className="text-[#111111] text-[16px] my-4">
                                         Shipping Charges:
                                       </p>
-                                      <p className="text-[#111111] text-[16px] my-4">
-                                        Tax:
-                                      </p>
+                                      {(order.platformFee || 0) > 0 && (
+                                        <p className="text-[#111111] text-[16px] my-4">
+                                          Platform Fee:
+                                        </p>
+                                      )}
                                     </td>
                                     <td className="border-y border-r border-[#ccc] text-[16px] leading-[1.55em] text-left text-[#111111]">
+                                      {order.discountPrice > 0 && (
+                                        <>
+                                          <p className="text-[#111111] text-[16px] my-4 text-left">
+                                            {money(
+                                              order.itemsPrice +
+                                                (order.discountPrice || 0),
+                                            )}
+                                          </p>
+                                          <p className="text-[#111111] text-[16px] my-4 text-left text-green-700">
+                                            - {money(order.discountPrice)}
+                                          </p>
+                                        </>
+                                      )}
                                       <p className="text-[#111111] text-[16px] my-4 text-left">
-                                        {money(
-                                          order.itemsPrice +
-                                            (order.discountPrice || 0),
-                                        )}
+                                        {money(taxBreakdown.subtotalExclTax)}
                                       </p>
-                                      <p className="text-[#111111] text-[16px] my-4 text-left">
-                                        {order.discountPrice > 0
-                                          ? `- ${money(order.discountPrice)}`
-                                          : money(0)}
-                                      </p>
+                                      {taxBreakdown.hasTax && (
+                                        <p className="text-[#111111] text-[16px] my-4 text-left">
+                                          + {money(taxBreakdown.taxAmount)}
+                                        </p>
+                                      )}
                                       <p className="text-[#111111] text-[16px] my-4 text-left border-b border-gray-200 pb-2">
-                                        {money(order.itemsPrice)}
+                                        {money(taxBreakdown.netItemsTotal)}
                                       </p>
                                       <p className="text-[#111111] text-[16px] my-4 text-left">
                                         {order.shippingPrice > 0
                                           ? money(order.shippingPrice)
                                           : "FREE"}
                                       </p>
-                                      <p className="text-[#111111] text-[16px] my-4 text-left">
-                                        {order.taxPrice > 0
-                                          ? money(order.taxPrice)
-                                          : money(0)}
-                                      </p>
+                                      {(order.platformFee || 0) > 0 && (
+                                        <p className="text-[#111111] text-[16px] my-4 text-left">
+                                          {money(order.platformFee)}
+                                        </p>
+                                      )}
                                     </td>
                                   </tr>
                                   <tr className="border border-[#ccc]">

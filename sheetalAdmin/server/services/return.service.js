@@ -17,9 +17,9 @@ export const requestReturnService = async (data, userId, files) => {
 
   // Check karo order exist karta hai aur Delivered hai
   const order = await Order.findOne({ _id: orderId, user: userId });
-  if (!order) throw new ErrorResponse("Order nahi mila", 404);
+  if (!order) throw new ErrorResponse("Order not found", 404);
   if (order.orderStatus !== "Delivered") {
-    throw new ErrorResponse("Sirf Delivered orders return ho sakte hain", 400);
+    throw new ErrorResponse("Only delivered orders can be returned", 400);
   }
 
   const targetProductId =
@@ -63,7 +63,7 @@ export const updateReturnStatusService = async (
   adminComment,
 ) => {
   const returnReq = await Return.findById(returnId).populate("product");
-  if (!returnReq) throw new ErrorResponse("Return request nahi mili", 404);
+  if (!returnReq) throw new ErrorResponse("Return request not found", 404);
 
   returnReq.status = status;
   if (adminComment) returnReq.adminComment = adminComment;

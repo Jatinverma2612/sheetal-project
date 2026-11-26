@@ -4,6 +4,7 @@ import Product from "../models/product.model.js";
 import User from "../models/user.model.js";
 import Cart from "../models/cart.model.js";
 import Review from "../models/review.model.js";
+import Settings from "../models/settings.model.js";
 import ErrorResponse from "../utils/ErrorResponse.js";
 import { createShiprocketOrder } from "./shiprocket.service.js";
 import { sendOrderConfirmationEmail, sendOrderStatusUpdateEmail } from "./order.email.service.js";
@@ -415,10 +416,91 @@ export const createOrderService = async (data, requester) => {
   const finalRecoveryCycleId = recoveryCycleId || (wasCartAbandoned ? existingCart.abandonmentCycleId : null);
   const finalRecoveredAt = finalRecoverySource ? new Date() : null;
 
-  // 3. Build order document
+  // 3. Resolve and snapshot GST percent and HSN code for each order item
+  const settings = await Settings.findOne().lean();
+  const globalTax = Number(settings?.taxPercentage || 0);
+  const globalHsn = String(settings?.globalHsnCode || "");
+
+  const enrichedOrderItems = await Promise.all(
+    orderItems.map(async (item) => {
+      let gstPercent =
+        item.gstPercent !== undefined &&
+        item.gstPercent !== null &&
+        !isNaN(Number(item.gstPercent)) &&
+        Number(item.gstPercent) > 0
+          ? Number(item.gstPercent)
+          : null;
+      let hsnCode = item.hsnCode ? String(item.hsnCode).trim() : "";
+
+      if (gstPercent === null || !hsnCode) {
+        const prod = await Product.findById(item.product)
+          .populate("category", "gstPercent hsnCode noGst")
+          .lean();
+
+        if (prod) {
+          if (gstPercent === null) {
+            if (prod.category?.noGst) {
+              gstPercent = 0;
+            } else if (
+              prod.gstPercent !== undefined &&
+              prod.gstPercent !== null &&
+              Number(prod.gstPercent) > 0
+            ) {
+              gstPercent = Number(prod.gstPercent);
+            } else if (
+              prod.category?.gstPercent !== undefined &&
+              prod.category?.gstPercent !== null &&
+              Number(prod.category.gstPercent) > 0
+            ) {
+              gstPercent = Number(prod.category.gstPercent);
+            } else {
+              gstPercent = globalTax;
+            }
+          }
+
+          if (!hsnCode) {
+            hsnCode = String(prod.category?.hsnCode || globalHsn || "");
+          }
+        } else {
+          if (gstPercent === null) gstPercent = globalTax;
+          if (!hsnCode) hsnCode = globalHsn;
+        }
+      }
+
+      return {
+        ...item,
+        gstPercent: Number(gstPercent ?? 0),
+        hsnCode: hsnCode || "",
+      };
+    }),
+  );
+
+  const grossItemsPrice =
+    data.itemsPrice ||
+    enrichedOrderItems.reduce(
+      (acc, it) => acc + (Number(it.price) || 0) * (Number(it.quantity) || 1),
+      0,
+    );
+  const discountPrice = Number(data.discountPrice) || 0;
+  const netItemsPrice = Math.max(0, grossItemsPrice - discountPrice);
+  const discountRatio = grossItemsPrice > 0 ? netItemsPrice / grossItemsPrice : 1;
+
+  let calculatedTaxPrice = 0;
+  enrichedOrderItems.forEach((it) => {
+    const rate = Number(it.gstPercent || 0);
+    if (rate > 0) {
+      const netLine =
+        (Number(it.price) || 0) * (Number(it.quantity) || 1) * discountRatio;
+      const excl = netLine / (1 + rate / 100);
+      calculatedTaxPrice += netLine - excl;
+    }
+  });
+  calculatedTaxPrice = Math.round(calculatedTaxPrice * 100) / 100;
+
+  // 4. Build order document
   const finalOrderData = {
     user: userId,
-    orderItems,
+    orderItems: enrichedOrderItems,
     shippingAddress: normalizedShippingAddress,
     billingAddress: normalizedBillingAddress,
     paymentInfo: {
@@ -431,9 +513,10 @@ export const createOrderService = async (data, requester) => {
     },
     couponId: data.couponId || null,
     couponCode: data.couponCode || "",
-    discountPrice: Number(data.discountPrice) || 0,
-    itemsPrice: data.itemsPrice || 0,
-    taxPrice: data.taxPrice || 0,
+    discountPrice: discountPrice,
+    itemsPrice: grossItemsPrice,
+    platformFee: Number(data.platformFee) || 0,
+    taxPrice: calculatedTaxPrice,
     shippingPrice: data.shippingPrice || 0,
     totalPrice: data.totalPrice || 0,
     recoverySource: finalRecoverySource,
@@ -547,12 +630,19 @@ export const updateOrderStatusService = async (
   trackingData = {},
 ) => {
   const order = await Order.findById(orderId);
-  if (!order) throw ErrorResponse("Order nahi mila", 404);
+  if (!order) throw ErrorResponse("Order not found", 404);
 
   const oldStatus = order.orderStatus;
 
   if (oldStatus === "Delivered" && status === "Delivered") {
-    throw ErrorResponse("Ye order pehle hi deliver ho chuka hai", 400);
+    // If already delivered, update tracking information if provided and return without error
+    if (trackingData.trackingId) order.trackingId = trackingData.trackingId;
+    if (trackingData.courierPartner)
+      order.courierPartner = trackingData.courierPartner;
+    if (trackingData.trackingId || trackingData.courierPartner) {
+      await order.save();
+    }
+    return order;
   }
 
   if (status === "Cancelled" || status === "Returned") {
@@ -630,14 +720,14 @@ export const updateOrderItemStatusService = async (
   status,
 ) => {
   const order = await Order.findById(orderId);
-  if (!order) throw ErrorResponse("Order nahi mila", 404);
+  if (!order) throw ErrorResponse("Order not found", 404);
 
   const orderItem =
     (order.orderItems.id && order.orderItems.id(orderItemId)) ||
     order.orderItems.find(
       (it) => it._id?.toString() === orderItemId.toString(),
     );
-  if (!orderItem) throw ErrorResponse("Order item nahi mila", 404);
+  if (!orderItem) throw ErrorResponse("Order item not found", 404);
 
   if (!VALID_ITEM_STATUSES.has(status)) {
     throw ErrorResponse(`Invalid item status: ${status}`, 400);
@@ -687,9 +777,9 @@ export const updateOrderItemStatusService = async (
     order.totalPrice = 0;
   } else {
     const shipping = order.shippingPrice || 0;
-    const tax = order.taxPrice || 0;
+    const fee = order.platformFee ?? order.taxPrice ?? 0;
     const discount = order.discountPrice || 0;
-    order.totalPrice = Math.max(0, activeItemsPrice + shipping + tax - discount);
+    order.totalPrice = Math.max(0, activeItemsPrice + shipping + fee - discount);
 
     // Auto-calculate main order status based on active items
     const nonCancelledStatuses = activeItems.map(
