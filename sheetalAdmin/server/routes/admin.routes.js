@@ -1,6 +1,7 @@
 import express from "express";
 import {
   getAdminDashboardStats,
+  getDashboardReportData,
   changePassword,
 } from "../controllers/admin.controller.js";
 import { isAuthenticated, isAdmin } from "../middlewares/auth.middleware.js";
@@ -13,6 +14,13 @@ router.get(
   isAuthenticated,
   isAdmin,
   getAdminDashboardStats,
+);
+
+router.get(
+  "/dashboard-report",
+  isAuthenticated,
+  isAdmin,
+  getDashboardReportData,
 );
 
 router.put(

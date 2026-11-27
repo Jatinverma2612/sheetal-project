@@ -162,7 +162,8 @@ export const downloadExcelReport = async ({
 
     // 2. Individual Dedicated Tabs for focused tabular analysis
     const defaultTabNames = [
-      "KPIs & Overview",
+      "Platform Highlights",
+      "Period Performance",
       "Sales Trends",
       "Top Products",
       "Recent Orders",
@@ -175,7 +176,7 @@ export const downloadExcelReport = async ({
         .replace(/^\d+\.\s*/, "")
         .trim();
       const sheetName =
-        defaultTabNames[idx] || cleanTitle.slice(0, 28) || `Section ${idx + 1}`;
+        cleanTitle.slice(0, 30) || defaultTabNames[idx] || `Section ${idx + 1}`;
 
       const sheetAoa = [
         [sec.title],

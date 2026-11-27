@@ -204,7 +204,10 @@ function fillWeeklyData(results, refDateStr) {
     const d = new Date(baseDate);
     d.setDate(baseDate.getDate() - i);
 
-    const key = d.toISOString().slice(0, 10);
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    const key = `${year}-${month}-${day}`;
     const label = d.toLocaleDateString("en-US", {
       day: "2-digit",
       month: "short",
@@ -236,7 +239,10 @@ function fillMonthlyData(results, refDateStr) {
     const d = new Date(end);
     d.setDate(end.getDate() - i);
 
-    const key = d.toISOString().slice(0, 10);
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    const key = `${year}-${month}-${day}`;
     const label = d.toLocaleDateString("en-US", {
       day: "2-digit",
       month: "short",
@@ -310,9 +316,21 @@ export const getSalesData = async (req, res) => {
       // 2. Group by date bucket — count orders + total items sold
       {
         $group: {
-          _id: { $dateToString: { format, date: "$createdAt" } },
+          _id: {
+            $dateToString: {
+              format,
+              date: "$createdAt",
+              timezone: "+05:30",
+            },
+          },
           label: {
-            $first: { $dateToString: { format: label, date: "$createdAt" } },
+            $first: {
+              $dateToString: {
+                format: label,
+                date: "$createdAt",
+                timezone: "+05:30",
+              },
+            },
           },
           orders: { $sum: 1 },
           unitsSold: { $sum: { $sum: "$orderItems.quantity" } },
@@ -373,9 +391,21 @@ export const getRevenueData = async (req, res) => {
       // 2. Group by date bucket — sum revenue fields
       {
         $group: {
-          _id: { $dateToString: { format, date: "$createdAt" } },
+          _id: {
+            $dateToString: {
+              format,
+              date: "$createdAt",
+              timezone: "+05:30",
+            },
+          },
           label: {
-            $first: { $dateToString: { format: label, date: "$createdAt" } },
+            $first: {
+              $dateToString: {
+                format: label,
+                date: "$createdAt",
+                timezone: "+05:30",
+              },
+            },
           },
           revenue: { $sum: "$totalPrice" },
           itemsRevenue: { $sum: "$itemsPrice" },
@@ -442,6 +472,7 @@ export const getChartData = async (req, res) => {
             $dateToString: {
               format: getGrouping(period),
               date: "$createdAt",
+              timezone: "+05:30",
             },
           },
           sales: { $sum: 1 },

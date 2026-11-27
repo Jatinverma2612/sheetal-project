@@ -17,6 +17,28 @@ export const getDashboardStats = async (startDate, endDate) => {
   return res.json();
 };
 
+export const getDashboardReportData = async (params = {}) => {
+  const query = new URLSearchParams();
+  if (params.period) query.set("period", params.period);
+  if (params.startDate) query.set("startDate", params.startDate);
+  if (params.endDate) query.set("endDate", params.endDate);
+  if (params.refDate) query.set("refDate", params.refDate);
+
+  const url = query.toString()
+    ? `${API_BASE_URL}/admin/dashboard-report?${query}`
+    : `${API_BASE_URL}/admin/dashboard-report`;
+
+  const res = await fetch(url, {
+    credentials: "include",
+  });
+
+  if (!res.ok) {
+    const error = await res.json().catch(() => ({}));
+    throw new Error(error.message || "Failed to fetch dashboard report data");
+  }
+  return res.json();
+};
+
 export const updatePassword = async (newPassword) => {
   const res = await fetch(`${API_BASE_URL}/admin/change-password`, {
     method: "PUT",
