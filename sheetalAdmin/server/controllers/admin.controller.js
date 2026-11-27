@@ -1,6 +1,7 @@
 import User from "../models/user.model.js";
 import Order from "../models/order.model.js";
 import Product from "../models/product.model.js";
+import Review from "../models/review.model.js";
 import bcrypt from "bcryptjs";
 
 export const changePassword = async (req, res, next) => {
@@ -180,6 +181,8 @@ export const getDashboardReportData = async (req, res, next) => {
       periodNewUsersCount,
       periodPurchasingCustomers,
       periodAllOrdersCount,
+      newUsersRaw,
+      topReviewsRaw,
     ] = await Promise.all([
       // 1. Lifetime revenue & valid orders
       Order.aggregate([
@@ -319,6 +322,19 @@ export const getDashboardReportData = async (req, res, next) => {
       }),
       // 13. All orders placed in this period (gross)
       Order.countDocuments(periodMatch),
+      // 14. Detailed new users registered in this period (up to 100)
+      User.find({ role: "user", ...periodMatch })
+        .sort({ createdAt: -1 })
+        .limit(100)
+        .select("name email phone createdAt")
+        .lean(),
+      // 15. Top approved customer reviews (up to 20)
+      Review.find({ isApproved: true })
+        .sort({ rating: -1, createdAt: -1 })
+        .limit(20)
+        .populate("product", "name")
+        .populate("user", "name email phone")
+        .lean(),
     ]);
 
     // Fill daily gaps for weekly/monthly views in IST
@@ -388,6 +404,44 @@ export const getDashboardReportData = async (req, res, next) => {
       };
     });
 
+    // Format new users registered in this period cleanly
+    const newUsersList = (newUsersRaw || []).map((user) => ({
+      userId: user._id.toString(),
+      name: user.name || "Customer",
+      email: user.email || "N/A",
+      phone: user.phone || "N/A",
+      joinedDate: new Date(user.createdAt).toLocaleDateString("en-IN", {
+        timeZone: "Asia/Kolkata",
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: true,
+      }),
+      createdAt: user.createdAt,
+    }));
+
+    // Format top approved customer reviews cleanly
+    const topReviews = (topReviewsRaw || []).map((review) => ({
+      reviewId: review._id.toString(),
+      customerName:
+        review.userName ||
+        review.user?.name ||
+        "Customer",
+      productName: review.product?.name || "Catalog Product",
+      rating: review.rating || 5,
+      comment: (review.comment || "").trim() || "-",
+      reviewDate: new Date(review.createdAt).toLocaleDateString("en-IN", {
+        timeZone: "Asia/Kolkata",
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      }),
+      isApproved: review.isApproved,
+      createdAt: review.createdAt,
+    }));
+
     const lifetimeRevenue =
       Math.round((lifetimeRevenueAgg[0]?.totalRevenue || 0) * 100) / 100;
     const lifetimeValidOrders = lifetimeRevenueAgg[0]?.validOrders || 0;
@@ -451,6 +505,8 @@ export const getDashboardReportData = async (req, res, next) => {
         trends: trendList,
         topSellingProducts: topProductsRaw,
         recentOrders,
+        newUsersList,
+        topReviews,
       },
     });
   } catch (err) {

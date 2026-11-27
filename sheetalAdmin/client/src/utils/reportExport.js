@@ -162,12 +162,16 @@ export const downloadExcelReport = async ({
 
     // 2. Individual Dedicated Tabs for focused tabular analysis
     const defaultTabNames = [
-      "Platform Highlights",
-      "Period Performance",
+      "KPI Summary",
       "Sales Trends",
       "Top Products",
       "Recent Orders",
+      "New Users",
+      "Top Reviews",
+      "Lifetime Highlights",
     ];
+
+    const usedSheetNames = new Set(["Executive Summary".toLowerCase()]);
 
     sections.forEach((sec, idx) => {
       if (!sec) return;
@@ -175,8 +179,14 @@ export const downloadExcelReport = async ({
         .replace(/[\\/?*:[\]]/g, "")
         .replace(/^\d+\.\s*/, "")
         .trim();
-      const sheetName =
-        cleanTitle.slice(0, 30) || defaultTabNames[idx] || `Section ${idx + 1}`;
+      let baseSheetName =
+        cleanTitle.slice(0, 28) || defaultTabNames[idx] || `Section ${idx + 1}`;
+      let sheetName = baseSheetName;
+      let counter = 1;
+      while (usedSheetNames.has(sheetName.toLowerCase())) {
+        sheetName = `${baseSheetName.slice(0, 25)} (${counter++})`;
+      }
+      usedSheetNames.add(sheetName.toLowerCase());
 
       const sheetAoa = [
         [sec.title],

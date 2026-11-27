@@ -360,9 +360,80 @@ export default function AdminDashboard() {
       });
     }
 
-    // Section 5: Lifetime Platform Reference at the bottom for business context
+    // Section 5: New Registered Users for this active period
+    const rawNewUsers = dynamicReportData?.newUsersList || [];
+    const newUserRows =
+      rawNewUsers.length > 0
+        ? rawNewUsers.map((u, idx) => ({
+            rank: idx + 1,
+            name: u.name || "Customer",
+            email: u.email || "N/A",
+            phone: u.phone || "N/A",
+            joinedDate: u.joinedDate || "-",
+          }))
+        : [
+            {
+              rank: "-",
+              name: `No new user registrations recorded for ${activePeriodLabel}`,
+              email: "-",
+              phone: "-",
+              joinedDate: "-",
+            },
+          ];
+
     sections.push({
-      title: "5. Platform Lifetime Reference",
+      title: `5. New Registered Users (${activePeriodLabel})`,
+      description: `Customers who created an account during ${activePeriodLabel}.`,
+      columns: [
+        { key: "rank", label: "#" },
+        { key: "name", label: "Customer Name" },
+        { key: "email", label: "Email Address" },
+        { key: "phone", label: "Phone Number" },
+        { key: "joinedDate", label: "Registration Date (IST)" },
+      ],
+      rows: newUserRows,
+    });
+
+    // Section 6: Top Customer Reviews
+    const rawReviews = dynamicReportData?.topReviews || [];
+    const reviewRows =
+      rawReviews.length > 0
+        ? rawReviews.map((r, idx) => ({
+            rank: idx + 1,
+            customer: r.customerName || "Customer",
+            product: r.productName || "Product",
+            rating: isExcel ? (r.rating || 5) : `${r.rating || 5} / 5`,
+            comment: r.comment || "-",
+            date: r.reviewDate || "-",
+          }))
+        : [
+            {
+              rank: "-",
+              customer: "No customer reviews available",
+              product: "-",
+              rating: "-",
+              comment: "-",
+              date: "-",
+            },
+          ];
+
+    sections.push({
+      title: "6. Top Customer Reviews",
+      description: "Highest rated feedback and verified reviews from customers.",
+      columns: [
+        { key: "rank", label: "#" },
+        { key: "customer", label: "Customer Name" },
+        { key: "product", label: "Product Name" },
+        { key: "rating", label: "Rating" },
+        { key: "comment", label: "Customer Review / Feedback" },
+        { key: "date", label: "Review Date" },
+      ],
+      rows: reviewRows,
+    });
+
+    // Section 7: Platform Lifetime Reference at the bottom for business context
+    sections.push({
+      title: "7. Platform Lifetime Reference",
       description: "All-time platform revenue and total orders placed for cumulative business context.",
       columns: [
         { key: "metric", label: "Platform Metric" },

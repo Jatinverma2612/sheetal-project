@@ -62,7 +62,11 @@ const addSearchQuery = (queryText: string) => {
   addClickedItem({ type: "query", name: trimmed });
 };
 
-const getSearchResultsHref = (_queryText?: string) => "/";
+const getSearchResultsHref = (queryText?: string) => {
+  const trimmed = queryText?.trim();
+  if (!trimmed) return "/product-list";
+  return `/product-list?search=${encodeURIComponent(trimmed)}`;
+};
 
 interface SearchModalProps {
   isOpen: boolean;
@@ -448,7 +452,7 @@ const SearchModal: React.FC<SearchModalProps> = ({
                           })
                         : item.categorySlug
                           ? `/${item.categorySlug}`
-                          : "/"
+                          : `/${item.slug || ""}`
                     }
                     onClick={() => {
                       addClickedItem(item);
@@ -539,7 +543,7 @@ const SearchModal: React.FC<SearchModalProps> = ({
 
       <div className="mt-8 flex justify-center">
         <Link
-          href="/"
+          href="/product-list"
           onClick={onClose}
           className="inline-block border border-black text-black px-6 py-2.5 text-[12px] uppercase tracking-[0.15em] font-medium transition-colors duration-300 rounded-[2px]"
         >
