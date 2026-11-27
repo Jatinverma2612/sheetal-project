@@ -19,6 +19,7 @@ import {
   GripVertical,
   MoreHorizontal,
   Move,
+  Sparkles,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import {
@@ -43,6 +44,7 @@ import ViewProductDrawer from "./ViewProductDrawer";
 import DeleteConfirmModal from "../common/DeleteConfirmModal";
 import SettingsModal from "./SettingsModal";
 import BulkImportModal from "./BulkImportModal";
+import BulkSeoModal from "./BulkSeoModal";
 import MoveProductModal from "./MoveProductModal";
 
 import {
@@ -204,9 +206,26 @@ function SortableProductRow({
           <div className="flex items-center gap-1.5">
             <span className="font-bold text-slate-900">{product.name}</span>
           </div>
-          <span className="text-[10px] text-slate-400 uppercase font-black tracking-tighter">
-            SKU: {product.sku || "N/A"}
-          </span>
+          <div className="flex items-center gap-2 mt-0.5">
+            <span className="text-[10px] text-slate-400 uppercase font-black tracking-tighter">
+              SKU: {product.sku || "N/A"}
+            </span>
+            {product.seoSchema ? (
+              <span
+                className="inline-flex items-center gap-0.5 text-[9px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200"
+                title="Google JSON-LD Schema is generated and saved in database"
+              >
+                Schema ✓
+              </span>
+            ) : (
+              <span
+                className="inline-flex items-center gap-0.5 text-[9px] font-medium text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded"
+                title="Schema not yet saved. Select and click 'SEO & Meta' to generate."
+              >
+                No Schema
+              </span>
+            )}
+          </div>
         </div>
       </td>
 
@@ -346,6 +365,7 @@ export default function ProductTable({ refreshStats }) {
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showBulkImportModal, setShowBulkImportModal] = useState(false);
+  const [showBulkSeoModal, setShowBulkSeoModal] = useState(false);
   const [isReorderMode, setIsReorderMode] = useState(false);
   const [starringId, setStarringId] = useState(null);
   const [bulkStarring, setBulkStarring] = useState(false);
@@ -682,6 +702,15 @@ export default function ProductTable({ refreshStats }) {
               {allSelectedStarred ? "Unstar" : "Star"} {selectedIds.size}
             </button>
 
+            {/* ── Bulk SEO & Meta ── */}
+            <button
+              onClick={() => setShowBulkSeoModal(true)}
+              className="px-3 cursor-pointer py-1.5 text-xs font-bold bg-teal-600 hover:bg-teal-500 text-white rounded-lg flex items-center gap-1.5 transition-colors"
+            >
+              <Sparkles size={13} />
+              SEO & Meta {selectedIds.size}
+            </button>
+
             <button
               onClick={() => {
                 const selectedProducts = products.filter((p) => selectedIds.has(p._id));
@@ -1016,6 +1045,15 @@ export default function ProductTable({ refreshStats }) {
         isOpen={showBulkImportModal}
         onClose={() => setShowBulkImportModal(false)}
         onSuccess={fetchProducts}
+      />
+      <BulkSeoModal
+        isOpen={showBulkSeoModal}
+        onClose={() => setShowBulkSeoModal(false)}
+        selectedProducts={products.filter((p) => selectedIds.has(p._id))}
+        onSuccess={() => {
+          fetchProducts(true);
+          refreshStats?.();
+        }}
       />
       <MoveProductModal
         isOpen={showMoveModal}

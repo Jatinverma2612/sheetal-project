@@ -14,7 +14,11 @@ import {
   IndianRupee,
 } from "lucide-react";
 import { getAllOrders, getOrderStats } from "@/services/orderService";
-import { downloadCsvReport, downloadPdfReport } from "@/utils/reportExport";
+import {
+  downloadCsvReport,
+  downloadExcelReport,
+  downloadPdfReport,
+} from "@/utils/reportExport";
 import DateRangeControl from "@/components/admin/common/DateRangeControl";
 import { useDateRange } from "@/hooks/useDateRange";
 
@@ -129,8 +133,13 @@ export default function OrdersPage() {
   const handleDownloadExcel = async () => {
     setIsExporting(true);
     try {
-      downloadCsvReport({
+      await downloadExcelReport({
         filename: `orders_report_${new Date().toISOString().split("T")[0]}`,
+        title: "Studio By Sheetal - Orders Report",
+        meta: [
+          `Total Orders: ${exportRows.length}`,
+          `Generated on: ${new Date().toLocaleString("en-IN")}`,
+        ],
         columns: exportColumns,
         rows: exportRows,
       });

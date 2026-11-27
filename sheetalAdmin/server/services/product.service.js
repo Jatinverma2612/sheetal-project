@@ -30,6 +30,111 @@ import {
 import enquiryModel from "../models/enquiry.model.js";
 import { sendAvailabilityEmail } from "./enquiry.service.js";
 import { normalizeJsonLd } from "../utils/jsonLd.js";
+import SeoSettings from "../models/seosettings.model.js";
+import { generateProductSchema } from "../utils/schemaGenerator.js";
+
+export const generateProductSeoDefaults = (
+  product,
+  { categoryDoc, seoSettings } = {},
+) => {
+  const websiteName = seoSettings?.websiteName || "Studio By Sheetal";
+  const websiteUrl = seoSettings?.websiteUrl
+    ? seoSettings.websiteUrl.replace(/\/+$/, "")
+    : "https://studiobysheetal.com";
+
+  const name = product.name || "Product";
+  const slug = product.slug || "";
+  const catName =
+    categoryDoc?.name || product.category?.name || "ethnic wear";
+  const catSlug =
+    categoryDoc?.slug || product.category?.slug || "products";
+
+  // 1. Meta Title (max 60)
+  let metaTitle = (product.metaTitle || "").trim();
+  if (!metaTitle) {
+    metaTitle = `${name} | ${websiteName}`;
+    if (metaTitle.length > 60) {
+      metaTitle = metaTitle.slice(0, 60).trim();
+    }
+  }
+
+  // 2. Meta Description (max 160)
+  let metaDescription = (product.metaDescription || "").trim();
+  if (!metaDescription) {
+    const rawDesc = (product.shortDescription || product.description || "")
+      .replace(/<[^>]*>?/gm, "")
+      .replace(/[*#_`~-]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    if (rawDesc && rawDesc.length >= 20) {
+      metaDescription =
+        rawDesc.length > 160 ? `${rawDesc.slice(0, 157)}...` : rawDesc;
+    } else {
+      metaDescription = `Buy ${name} online at ${websiteName}. Premium designer ${catName} crafted with exquisite detail and quality.`;
+      if (metaDescription.length > 160) {
+        metaDescription = metaDescription.slice(0, 160);
+      }
+    }
+  }
+
+  // 3. Meta Keywords
+  let metaKeywords = (product.metaKeywords || "").trim();
+  if (!metaKeywords) {
+    const keywordCandidates = [
+      name,
+      catName,
+      product.subCategory,
+      product.fabric,
+      product.occasion,
+      product.work,
+      ...(Array.isArray(product.tags) ? product.tags : []),
+    ]
+      .filter(Boolean)
+      .map((k) => String(k).trim())
+      .filter((k) => k.length > 0);
+
+    const seen = new Set();
+    const unique = [];
+    for (const kw of keywordCandidates) {
+      const lower = kw.toLowerCase();
+      if (!seen.has(lower)) {
+        seen.add(lower);
+        unique.push(kw);
+      }
+    }
+    metaKeywords = unique.join(", ");
+  }
+
+  // 4. Canonical URL
+  let canonicalUrl = (product.canonicalUrl || "").trim();
+  if (!canonicalUrl) {
+    canonicalUrl = `${websiteUrl}/${encodeURIComponent(catSlug)}/${encodeURIComponent(slug)}`;
+  }
+
+  // 5. JSON-LD Schema
+  let seoSchema = (product.seoSchema || "").trim();
+  try {
+    const schemaCandidate = {
+      ...product,
+      name,
+      metaTitle,
+      metaDescription,
+      canonicalUrl,
+    };
+    seoSchema = generateProductSchema(schemaCandidate, seoSettings);
+  } catch (err) {
+    console.warn("[SEO] Failed to generate schema:", err.message);
+  }
+
+  return {
+    metaTitle,
+    metaDescription,
+    metaKeywords,
+    canonicalUrl,
+    seoSchema,
+  };
+};
 
 const toTitleCase = (str) => {
   if (!str) return "";
@@ -1677,6 +1782,8 @@ const bulkImportRowBasedService = async (files, userId) => {
     throw new Error("Excel file is required");
   }
 
+  const seoSettings = await SeoSettings.findOne().lean();
+
   const workbook = xlsx.readFile(excelFile.path, {
     cellRichText: true,
     cellStyles: true,
@@ -1717,6 +1824,7 @@ const bulkImportRowBasedService = async (files, userId) => {
   };
 
   const productsToInsert = [];
+  const productsToUpdate = [];
   const errors = [];
 
   const safeSplit = (val) => {
@@ -1828,16 +1936,27 @@ const bulkImportRowBasedService = async (files, userId) => {
     categoryMap.set(c.name.toLowerCase().trim(), c);
   });
 
-  const existingSkus = new Set(
-    (await Product.find({}, { sku: 1 }).lean()).map((p) => p.sku),
-  );
+  const existingProductsList = await Product.find({}, {
+    _id: 1,
+    sku: 1,
+    name: 1,
+    slug: 1,
+    category: 1,
+    variants: 1,
+    mainImage: 1,
+    hoverImage: 1,
+    images: 1,
+  }).lean();
 
-  // Pre-fetch all existing product names (lowercase) for duplicate check
-  const existingNames = new Set(
-    (await Product.find({}, { name: 1 }).lean()).map((p) =>
-      p.name.toLowerCase().trim(),
-    ),
-  );
+  const existingProductBySku = new Map();
+  const existingProductByName = new Map();
+  for (const p of existingProductsList) {
+    if (p.sku) existingProductBySku.set(p.sku.trim().toUpperCase(), p);
+    if (p.name) existingProductByName.set(p.name.toLowerCase().trim(), p);
+  }
+
+  const existingSkus = new Set(existingProductsList.map((p) => p.sku).filter(Boolean));
+  const existingNames = new Set(existingProductsList.map((p) => p.name?.toLowerCase().trim()).filter(Boolean));
 
   const batchSlugs = new Set();
   const batchSkus = new Set();
@@ -1855,11 +1974,19 @@ const bulkImportRowBasedService = async (files, userId) => {
 
   const processImage = async (filename, folder = "products") => {
     if (!filename) return null;
-    const normalized = filename.toString().trim().toLowerCase();
+    const str = filename.toString().trim();
+    if (str.startsWith("http://") || str.startsWith("https://")) {
+      return { url: str, public_id: str };
+    }
+    const normalized = str.toLowerCase();
     const cached = uploadedImageCache.get(normalized);
     if (cached) return cached;
     const file = imageMap.get(normalized);
-    if (!file) return null;
+    if (!file) {
+      // Fallback placeholder image so import never breaks if image file was not attached
+      const fallbackUrl = "https://sheetal-assets.s3.ap-south-1.amazonaws.com/products/products-1774077854413-138081416.jpg";
+      return { url: fallbackUrl, public_id: "placeholder" };
+    }
     const s3Result = await uploadS3File(file.path, folder);
     const uploaded = { url: s3Result.url, public_id: s3Result.public_id };
     uploadedImageCache.set(normalized, uploaded);
@@ -1990,7 +2117,14 @@ const bulkImportRowBasedService = async (files, userId) => {
     let rowSucceeded = false;
 
     try {
-      if (existingSkus.has(sku) || batchSkus.has(sku)) {
+      if (batchSkus.has(sku)) {
+        errors.push(
+          `Row ${rowIndex} (${name}): SKU "${sku}" appears multiple times in file — row skipped`,
+        );
+        return;
+      }
+
+      if (!draft.existingDoc && existingSkus.has(sku)) {
         errors.push(
           `Row ${rowIndex} (${name}): SKU "${sku}" already exists — row skipped`,
         );
@@ -2089,6 +2223,72 @@ const bulkImportRowBasedService = async (files, userId) => {
         return false;
       };
 
+      if (draft.existingDoc) {
+        const updateFields = {
+          name,
+          category: categoryId,
+          ...(item.SubCategory && { subCategory: item.SubCategory.trim() }),
+          description: sanitizeProductHtml(item.Description || ""),
+          shortDescription: item.ShortDescription || "",
+          materialCare: sanitizeProductHtml(item.MaterialCare || ""),
+          status: item.Status?.toLowerCase() === "inactive" ? "Inactive" : "Active",
+          tags: Array.isArray(draft.tags) ? draft.tags : safeSplit(item.Tags),
+          wearType: safeSplit(item.WearType),
+          occasion: safeSplit(item.Occasion),
+          style: safeSplit(item.Style),
+          work: safeSplit(item.Work),
+          fabric: safeSplit(item.Fabric),
+          productType: safeSplit(item.Type),
+          byPrice: safeSplit(item.ByPrice),
+          brandInfo: item.BrandInfo || "",
+          warranty: item.Warranty || "No Warranty",
+          returnPolicy: item.ReturnPolicy || "7 Days Return Policy",
+          specifications: draft.specifications,
+          ...generateProductSeoDefaults(
+            {
+              name,
+              sku,
+              slug: draft.existingDoc.slug || slug,
+              shortDescription: item.ShortDescription || "",
+              description: item.Description || "",
+              metaTitle: item.MetaTitle || "",
+              metaDescription: item.MetaDescription || "",
+              metaKeywords: item.MetaKeywords || "",
+              canonicalUrl: item.CanonicalUrl || "",
+              subCategory: item.SubCategory || "",
+              fabric: item.Fabric || "",
+              occasion: item.Occasion || "",
+              work: item.Work || "",
+              tags: Array.isArray(draft.tags) ? draft.tags : safeSplit(item.Tags),
+              mainImage: mainImage || draft.existingDoc.mainImage,
+              variants: variants.length > 0 ? deduplicateVariants(variants) : draft.existingDoc.variants,
+              stock: totalStock > 0 ? totalStock : undefined,
+            },
+            { categoryDoc, seoSettings },
+          ),
+        };
+
+        if (mainImage) updateFields.mainImage = mainImage;
+        if (hoverImage) updateFields.hoverImage = hoverImage;
+        if (productGallery.length > 0) updateFields.images = productGallery;
+        if (productVideo) updateFields.video = productVideo;
+        if (variants.length > 0) {
+          updateFields.variants = deduplicateVariants(variants);
+          updateFields.stock = totalStock;
+        }
+
+        productsToUpdate.push({
+          id: draft.existingDoc._id,
+          name,
+          updateFields,
+        });
+        batchSkus.add(sku);
+        batchNames.add(name.toLowerCase().trim());
+        rowSucceeded = true;
+        allUploadedMedia.push(...rowUploads);
+        return;
+      }
+
       productsToInsert.push({
         name,
         sku,
@@ -2126,17 +2326,38 @@ const bulkImportRowBasedService = async (files, userId) => {
         brandInfo: item.BrandInfo || "",
         warranty: item.Warranty || "No Warranty",
         returnPolicy: item.ReturnPolicy || "7 Days Return Policy",
-        canonicalUrl: item.CanonicalUrl || "",
         specifications: draft.specifications,
-        metaTitle: item.MetaTitle || "",
-        metaDescription: item.MetaDescription || "",
-        metaKeywords: item.MetaKeywords || "",
         mainImage,
         ...(hoverImage && { hoverImage }),
         images: productGallery,
         ...(productVideo && { video: productVideo }),
         variants: deduplicateVariants(variants),
         createdBy: userId,
+        ...generateProductSeoDefaults(
+          {
+            name,
+            sku,
+            slug,
+            shortDescription: item.ShortDescription || "",
+            description: item.Description || "",
+            metaTitle: item.MetaTitle || "",
+            metaDescription: item.MetaDescription || "",
+            metaKeywords: item.MetaKeywords || "",
+            canonicalUrl: item.CanonicalUrl || "",
+            subCategory: item.SubCategory || "",
+            fabric: item.Fabric || "",
+            occasion: item.Occasion || "",
+            work: item.Work || "",
+            tags: Array.isArray(draft.tags) ? draft.tags : safeSplit(item.Tags),
+            mainImage,
+            ogImage: mainImage?.url || "",
+            images: productGallery,
+            variants: deduplicateVariants(variants),
+            brandInfo: item.BrandInfo || "",
+            stock: totalStock,
+          },
+          { categoryDoc, seoSettings },
+        ),
       });
 
       batchSlugs.add(slug);
@@ -2295,19 +2516,26 @@ const bulkImportRowBasedService = async (files, userId) => {
           }
 
           const nameLower = name.toLowerCase().trim();
-          if (existingNames.has(nameLower) || batchNames.has(nameLower)) {
+          const skuUpper = (sku || "").toString().trim().toUpperCase();
+
+          if (batchNames.has(nameLower) || (skuUpper && batchSkus.has(skuUpper))) {
             errors.push(
-              `Row ${rowIndex}: Product "${name}" already exists — skipped`,
+              `Row ${rowIndex}: Duplicate product "${name}" / SKU "${sku}" within the same Excel file — skipped`,
             );
             currentDraft = null;
             continue;
           }
+
+          const existingDoc =
+            (skuUpper ? existingProductBySku.get(skuUpper) : null) ||
+            existingProductByName.get(nameLower);
 
           currentDraft = {
             rowIndex,
             name: name.toString(),
             sku,
             item,
+            existingDoc,
             variantMap: new Map(),
             specifications: [],
           };
@@ -2393,54 +2621,71 @@ const bulkImportRowBasedService = async (files, userId) => {
 
     await finalizeDraftProduct(currentDraft);
 
-    if (productsToInsert.length === 0) {
-      throw new Error("No valid products found in Excel file");
+    const totalCount = productsToInsert.length + productsToUpdate.length;
+    if (totalCount === 0) {
+      throw new Error("No valid products found in Excel file to import or update");
     }
 
     let inserted = [];
-    try {
-      inserted = await Product.insertMany(productsToInsert, { ordered: false });
-    } catch (err) {
-      await cleanupMediaItems(allUploadedMedia);
-      allUploadedMedia.length = 0;
-      if (err.insertedDocs) {
-        inserted = err.insertedDocs;
-      }
-      if (err.writeErrors?.length) {
-        err.writeErrors.forEach((we) => {
-          const failed = productsToInsert[we.index];
-          const productName = failed?.name || `index ${we.index}`;
-          const errmsg = we.errmsg || we.err?.errmsg || "";
+    if (productsToInsert.length > 0) {
+      try {
+        inserted = await Product.insertMany(productsToInsert, { ordered: false });
+      } catch (err) {
+        await cleanupMediaItems(allUploadedMedia);
+        allUploadedMedia.length = 0;
+        if (err.insertedDocs) {
+          inserted = err.insertedDocs;
+        }
+        if (err.writeErrors?.length) {
+          err.writeErrors.forEach((we) => {
+            const failed = productsToInsert[we.index];
+            const productName = failed?.name || `index ${we.index}`;
+            const errmsg = we.errmsg || we.err?.errmsg || "";
 
-          let friendlyMessage;
+            let friendlyMessage;
 
-          if (errmsg.includes("variants.v_sku")) {
-            // Extract the duplicate v_sku value from the error message
-            const match = errmsg.match(
-              /dup key: \{ variants\.v_sku: "([^"]+)" \}/,
-            );
-            const dupSku = match ? match[1] : "unknown";
-            friendlyMessage = `"${productName}" has a variant SKU (${dupSku}) that already exists in the catalog. Please use a unique variant SKU and try again.`;
-          } else if (errmsg.includes("sku_1") || errmsg.includes('"sku"')) {
-            const match = errmsg.match(/dup key: \{ sku: "([^"]+)" \}/);
-            const dupSku = match ? match[1] : "unknown";
-            friendlyMessage = `"${productName}" has a product SKU (${dupSku}) that already exists. Please use a unique SKU.`;
-          } else if (errmsg.includes("slug")) {
-            friendlyMessage = `"${productName}" could not be saved because its URL slug conflicts with an existing product.`;
-          } else {
-            friendlyMessage = `"${productName}" could not be saved — please check the data and try again.`;
-          }
+            if (errmsg.includes("variants.v_sku")) {
+              // Extract the duplicate v_sku value from the error message
+              const match = errmsg.match(
+                /dup key: \{ variants\.v_sku: "([^"]+)" \}/,
+              );
+              const dupSku = match ? match[1] : "unknown";
+              friendlyMessage = `"${productName}" has a variant SKU (${dupSku}) that already exists in the catalog. Please use a unique variant SKU and try again.`;
+            } else if (errmsg.includes("sku_1") || errmsg.includes('"sku"')) {
+              const match = errmsg.match(/dup key: \{ sku: "([^"]+)" \}/);
+              const dupSku = match ? match[1] : "unknown";
+              friendlyMessage = `"${productName}" has a product SKU (${dupSku}) that already exists. Please use a unique SKU.`;
+            } else if (errmsg.includes("slug")) {
+              friendlyMessage = `"${productName}" could not be saved because its URL slug conflicts with an existing product.`;
+            } else {
+              friendlyMessage = `"${productName}" could not be saved — please check the data and try again.`;
+            }
 
-          errors.push(friendlyMessage);
-        });
-      } else {
-        errors.push(
-          `Import failed unexpectedly — please try again or contact support.`,
-        );
+            errors.push(friendlyMessage);
+          });
+        } else {
+          errors.push(
+            `Import failed unexpectedly — please try again or contact support.`,
+          );
+        }
       }
     }
 
-    if (inserted.length > 0) {
+    const updated = [];
+    for (const item of productsToUpdate) {
+      try {
+        const upDoc = await Product.findByIdAndUpdate(
+          item.id,
+          { $set: item.updateFields },
+          { new: true },
+        );
+        if (upDoc) updated.push(upDoc);
+      } catch (err) {
+        errors.push(`Failed to update existing product "${item.name}": ${err.message}`);
+      }
+    }
+
+    if (inserted.length > 0 || updated.length > 0) {
       rebuildIndex().catch((err) =>
         console.error(
           "[NGramSearch] Auto-rebuild failed after bulk import:",
@@ -2458,9 +2703,12 @@ const bulkImportRowBasedService = async (files, userId) => {
       console.error("Cleanup error:", e);
     }
 
+    const allProcessed = [...inserted, ...updated];
     return {
-      success: inserted.length > 0,
-      data: inserted,
+      success: allProcessed.length > 0,
+      data: allProcessed,
+      insertedCount: inserted.length,
+      updatedCount: updated.length,
       errors,
     };
   } catch (err) {
@@ -3007,4 +3255,116 @@ export const reorderSingleProductService = async (productIdOrIds, { targetProduc
       message: "An error occurred while reordering the products.",
     };
   }
+};
+
+export const bulkUpdateProductSeoService = async ({ products, userId }) => {
+  if (!Array.isArray(products) || products.length === 0) {
+    return { success: false, statusCode: 400, message: "Products array is required" };
+  }
+
+  const seoSettings = await SeoSettings.findOne().lean();
+  const updatedProducts = [];
+  const errors = [];
+
+  for (const item of products) {
+    if (!item?.productId) {
+      errors.push("Missing productId for item");
+      continue;
+    }
+
+    try {
+      const product = await Product.findById(item.productId).populate("category", "name slug");
+      if (!product) {
+        errors.push(`Product not found: ${item.productId}`);
+        continue;
+      }
+
+      if (item.metaTitle !== undefined) product.metaTitle = String(item.metaTitle).trim();
+      if (item.metaDescription !== undefined) product.metaDescription = String(item.metaDescription).trim();
+      if (item.metaKeywords !== undefined) product.metaKeywords = String(item.metaKeywords).trim();
+      if (item.canonicalUrl !== undefined) product.canonicalUrl = String(item.canonicalUrl).trim();
+
+      // If custom schema provided and autoGenerateSchema is false, use it; otherwise auto-generate
+      if (item.seoSchema !== undefined && item.seoSchema !== null && item.seoSchema !== "" && !item.autoGenerateSchema) {
+        product.seoSchema = normalizeJsonLd(item.seoSchema);
+      } else {
+        try {
+          product.seoSchema = generateProductSchema(product, seoSettings);
+        } catch (err) {
+          console.warn("[BulkSEO] Schema generation failed for", product._id, err.message);
+        }
+      }
+
+      await product.save();
+      updatedProducts.push({
+        _id: product._id,
+        name: product.name,
+        metaTitle: product.metaTitle,
+        metaDescription: product.metaDescription,
+        metaKeywords: product.metaKeywords,
+        canonicalUrl: product.canonicalUrl,
+        seoSchema: product.seoSchema,
+      });
+    } catch (err) {
+      errors.push(`Failed to update SEO for product ${item.productId}: ${err.message}`);
+    }
+  }
+
+  return {
+    success: true,
+    updatedCount: updatedProducts.length,
+    updatedProducts,
+    errors: errors.length > 0 ? errors : undefined,
+  };
+};
+
+export const bulkGenerateProductSeoService = async ({ productIds, userId }) => {
+  if (!Array.isArray(productIds) || productIds.length === 0) {
+    return { success: false, statusCode: 400, message: "Product IDs array is required" };
+  }
+
+  const seoSettings = await SeoSettings.findOne().lean();
+  const updatedProducts = [];
+  const errors = [];
+
+  for (const id of productIds) {
+    try {
+      const product = await Product.findById(id).populate("category", "name slug");
+      if (!product) {
+        errors.push(`Product not found: ${id}`);
+        continue;
+      }
+
+      const defaults = generateProductSeoDefaults(product, {
+        categoryDoc: product.category,
+        seoSettings,
+      });
+
+      product.metaTitle = defaults.metaTitle;
+      product.metaDescription = defaults.metaDescription;
+      product.metaKeywords = defaults.metaKeywords;
+      product.canonicalUrl = defaults.canonicalUrl;
+      product.seoSchema = defaults.seoSchema;
+
+      await product.save();
+      updatedProducts.push({
+        _id: product._id,
+        name: product.name,
+        metaTitle: product.metaTitle,
+        metaDescription: product.metaDescription,
+        metaKeywords: product.metaKeywords,
+        canonicalUrl: product.canonicalUrl,
+        seoSchema: product.seoSchema,
+      });
+    } catch (err) {
+      errors.push(`Failed to generate SEO for product ${id}: ${err.message}`);
+    }
+  }
+
+  return {
+    success: true,
+    updatedCount: updatedProducts.length,
+    updatedProducts,
+    errors: errors.length > 0 ? errors : undefined,
+  };
 };

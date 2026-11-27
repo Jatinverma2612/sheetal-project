@@ -25,7 +25,11 @@ import {
 import { getOrderStats } from "@/services/orderService";
 import { useMostViewed } from "@/hooks/useMostViewed";
 import SalesTrendsChart from "@/components/admin/sales/SalesPageHeader";
-import { downloadCsvReport, downloadPdfReport } from "@/utils/reportExport";
+import {
+  downloadCsvReport,
+  downloadExcelReport,
+  downloadPdfReport,
+} from "@/utils/reportExport";
 import { useDateRange } from "@/hooks/useDateRange";
 
 const MOCK_TRAFFIC_SOURCES = [
@@ -169,31 +173,53 @@ export default function SalesPage() {
   const handleDownloadPdf = async () => {
     setIsExporting(true);
     try {
-      const columns = [
-        { key: "section", label: "Section" },
-        { key: "name", label: "Name" },
-        { key: "value1", label: "Value 1" },
-        { key: "value2", label: "Value 2" },
-      ];
-      const rows = [
-        ...stats.map((stat) => ({
-          section: "Overview",
-          name: stat.label,
-          value1: String(stat.value ?? "-"),
-          value2: stat.change || "-",
-        })),
-        ...bestSellingByUnits.map((product) => ({
-          section: "Best Selling",
-          name: product.name || "-",
-          value1: (product.unitsSold || 0).toLocaleString("en-IN"),
-          value2: `Rs. ${(product.totalRevenue || 0).toLocaleString("en-IN")}`,
-        })),
-        ...items.map((item) => ({
-          section: "Most Viewed",
-          name: item.name || "-",
-          value1: item.category || "-",
-          value2: (item.views || 0).toLocaleString("en-IN"),
-        })),
+      const sections = [
+        {
+          title: "1. Overview Metrics",
+          description: "Summary of key sales, order volumes, and customer trends.",
+          columns: [
+            { key: "metric", label: "Performance Metric" },
+            { key: "value", label: "Value" },
+            { key: "change", label: "Period Trend / Growth" },
+          ],
+          rows: stats.map((stat) => ({
+            metric: stat.label,
+            value: String(stat.value ?? "-"),
+            change: stat.change || "-",
+          })),
+        },
+        {
+          title: "2. Best Selling Products",
+          description: "Top products ranked by total units sold and revenue generated.",
+          columns: [
+            { key: "rank", label: "#" },
+            { key: "name", label: "Product Name" },
+            { key: "units", label: "Units Sold" },
+            { key: "revenue", label: "Total Revenue" },
+          ],
+          rows: bestSellingByUnits.map((product, idx) => ({
+            rank: idx + 1,
+            name: product.name || "-",
+            units: (product.unitsSold || 0).toLocaleString("en-IN"),
+            revenue: `Rs. ${(product.totalRevenue || 0).toLocaleString("en-IN")}`,
+          })),
+        },
+        {
+          title: "3. Most Viewed Products",
+          description: "Products with the highest customer views and store engagement.",
+          columns: [
+            { key: "rank", label: "#" },
+            { key: "name", label: "Product Name" },
+            { key: "category", label: "Category" },
+            { key: "views", label: "Total Views" },
+          ],
+          rows: items.map((item, idx) => ({
+            rank: idx + 1,
+            name: item.name || "-",
+            category: item.category || "-",
+            views: (item.views || 0).toLocaleString("en-IN"),
+          })),
+        },
       ];
 
       await downloadPdfReport({
@@ -202,10 +228,9 @@ export default function SalesPage() {
         meta: [
           `Period: ${rangeType}`,
           `Date Range: ${getDateRangeLabel()}`,
-          `Generated on: ${new Date().toLocaleString()}`,
+          `Generated on: ${new Date().toLocaleString("en-IN")}`,
         ],
-        columns,
-        rows,
+        sections,
       });
     } finally {
       setIsExporting(false);
@@ -215,36 +240,64 @@ export default function SalesPage() {
   const handleDownloadExcel = async () => {
     setIsExporting(true);
     try {
-      const rows = [
-        ...stats.map((stat) => ({
-          Section: "Overview",
-          Name: stat.label,
-          "Value 1": String(stat.value ?? "-"),
-          "Value 2": stat.change || "-",
-        })),
-        ...bestSellingByUnits.map((product) => ({
-          Section: "Best Selling",
-          Name: product.name || "-",
-          "Value 1": product.unitsSold || 0,
-          "Value 2": product.totalRevenue || 0,
-        })),
-        ...items.map((item) => ({
-          Section: "Most Viewed",
-          Name: item.name || "-",
-          "Value 1": item.category || "-",
-          "Value 2": item.views || 0,
-        })),
+      const sections = [
+        {
+          title: "1. Overview Metrics",
+          description: "Summary of key sales, order volumes, and customer trends.",
+          columns: [
+            { key: "metric", label: "Performance Metric" },
+            { key: "value", label: "Value" },
+            { key: "change", label: "Period Trend / Growth" },
+          ],
+          rows: stats.map((stat) => ({
+            metric: stat.label,
+            value: String(stat.value ?? "-"),
+            change: stat.change || "-",
+          })),
+        },
+        {
+          title: "2. Best Selling Products",
+          description: "Top products ranked by total units sold and revenue generated.",
+          columns: [
+            { key: "rank", label: "#" },
+            { key: "name", label: "Product Name" },
+            { key: "units", label: "Units Sold" },
+            { key: "revenue", label: "Total Revenue (INR)" },
+          ],
+          rows: bestSellingByUnits.map((product, idx) => ({
+            rank: idx + 1,
+            name: product.name || "-",
+            units: product.unitsSold || 0,
+            revenue: product.totalRevenue || 0,
+          })),
+        },
+        {
+          title: "3. Most Viewed Products",
+          description: "Products with the highest customer views and store engagement.",
+          columns: [
+            { key: "rank", label: "#" },
+            { key: "name", label: "Product Name" },
+            { key: "category", label: "Category" },
+            { key: "views", label: "Total Views" },
+          ],
+          rows: items.map((item, idx) => ({
+            rank: idx + 1,
+            name: item.name || "-",
+            category: item.category || "-",
+            views: item.views || 0,
+          })),
+        },
       ];
 
-      downloadCsvReport({
+      await downloadExcelReport({
         filename: `sales_report_${rangeType}_${new Date().toISOString().split("T")[0]}`,
-        columns: [
-          { key: "Section", label: "Section" },
-          { key: "Name", label: "Name" },
-          { key: "Value 1", label: "Value 1" },
-          { key: "Value 2", label: "Value 2" },
+        title: "Studio By Sheetal - Sales Report",
+        meta: [
+          `Period: ${rangeType}`,
+          `Date Range: ${getDateRangeLabel()}`,
+          `Generated on: ${new Date().toLocaleString("en-IN")}`,
         ],
-        rows,
+        sections,
       });
     } finally {
       setIsExporting(false);

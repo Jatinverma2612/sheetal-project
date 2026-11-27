@@ -119,11 +119,12 @@ export const bulkImportProducts = async (req, res, next) => {
       req.user._id,
     );
 
-    if (result.data.length === 0) {
+    const allData = result.data || [];
+    if (allData.length === 0) {
       return res.status(200).json({
         success: false,
         message:
-          "No products were imported. Please check your Excel file for errors.",
+          "No products were imported or updated. Please check your Excel file for errors.",
         data: { imported: 0, errors: result.errors },
       });
     }
@@ -131,9 +132,14 @@ export const bulkImportProducts = async (req, res, next) => {
     return successResponse(
       res,
       200,
-      { imported: result.data.length, errors: result.errors },
-      result.errors?.length > 0
-        ? "Import completed with warnings"
+      {
+        imported: allData.length,
+        insertedCount: result.insertedCount || 0,
+        updatedCount: result.updatedCount || 0,
+        errors: result.errors,
+      },
+      result.updatedCount > 0
+        ? `Successfully processed: ${result.insertedCount || 0} product(s) added, ${result.updatedCount} existing product(s) updated`
         : "All products imported successfully",
     );
   } catch (error) {
@@ -433,6 +439,38 @@ export const reorderSingleProduct = async (req, res, next) => {
       return res.status(result.statusCode || 500).json(result);
     }
     return successResponse(res, 200, null, result.message);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const bulkUpdateProductSeo = async (req, res, next) => {
+  try {
+    const { products } = req.body;
+    const result = await productService.bulkUpdateProductSeoService({
+      products,
+      userId: req.user?._id,
+    });
+    if (!result.success) {
+      return res.status(result.statusCode || 400).json(result);
+    }
+    return successResponse(res, 200, result, "Product SEO updated successfully");
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const bulkGenerateProductSeo = async (req, res, next) => {
+  try {
+    const { productIds } = req.body;
+    const result = await productService.bulkGenerateProductSeoService({
+      productIds,
+      userId: req.user?._id,
+    });
+    if (!result.success) {
+      return res.status(result.statusCode || 400).json(result);
+    }
+    return successResponse(res, 200, result, "Product SEO generated successfully");
   } catch (error) {
     next(error);
   }

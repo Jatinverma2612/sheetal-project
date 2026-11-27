@@ -19,7 +19,11 @@ import TopReviews from "@/components/admin/layout/TopReviews";
 import { getDashboardStats } from "@/services/adminService";
 import { getBestSellingItems, getChartData } from "@/services/salesService";
 import { getAllOrders } from "@/services/orderService";
-import { downloadCsvReport, downloadPdfReport } from "@/utils/reportExport";
+import {
+  downloadCsvReport,
+  downloadExcelReport,
+  downloadPdfReport,
+} from "@/utils/reportExport";
 
 const statusStyles = {
   Shipped: "bg-emerald-100 text-emerald-700",
@@ -166,68 +170,137 @@ export default function AdminDashboard() {
     error: null,
   });
 
+  const buildDashboardReportSections = (isExcel = false) => {
+    const salesTrend = getTrendBadge(chartTotals.revenue, previousTotals.revenue);
+    const ordersTrend = getTrendBadge(chartTotals.sales, previousTotals.sales);
+
+    const kpiRows = [
+      {
+        metric: "Total Sales Revenue",
+        value: isExcel ? chartTotals.revenue : formatPdfCurrency(chartTotals.revenue),
+        period: salesTrend ? `${PERIOD_LABEL[period]} (${salesTrend.label})` : PERIOD_LABEL[period],
+      },
+      {
+        metric: "Total Orders Placed",
+        value: isExcel ? chartTotals.sales : chartTotals.sales.toLocaleString("en-IN"),
+        period: ordersTrend ? `${PERIOD_LABEL[period]} (${ordersTrend.label})` : PERIOD_LABEL[period],
+      },
+      {
+        metric: "New Registered Users",
+        value: isExcel ? (stats.newUsers || 0) : (stats.newUsers?.toLocaleString("en-IN") || "0"),
+        period: "All-time Total",
+      },
+      {
+        metric: "Total Active Catalog Products",
+        value: isExcel ? (stats.totalProducts || 0) : (stats.totalProducts?.toLocaleString("en-IN") || "0"),
+        period: "Active in Catalog",
+      },
+    ];
+
+    const trendRows =
+      Array.isArray(chartExportData.data) && chartExportData.data.length > 0
+        ? chartExportData.data.map((entry) => ({
+            date: formatReportDateLabel(entry),
+            orders: isExcel ? (entry.sales ?? 0) : (entry.sales ?? 0).toLocaleString("en-IN"),
+            revenue: isExcel ? (entry.revenue ?? 0) : formatPdfCurrency(entry.revenue),
+          }))
+        : [];
+
+    const topProductRows = visibleBestSellingProducts.map((product, idx) => ({
+      rank: idx + 1,
+      name: product.name || "-",
+      units: isExcel ? (product.unitsSold || 0) : (product.unitsSold || 0).toLocaleString("en-IN"),
+      revenue: isExcel ? (product.totalRevenue || 0) : formatPdfCurrency(product.totalRevenue),
+    }));
+
+    const recentOrderRows = (orders || []).slice(0, 10).map((order) => {
+      const customerName = order.user?.name || order.shippingAddress?.fullName || "Customer";
+      const orderDate = order.createdAt
+        ? new Date(order.createdAt).toLocaleDateString("en-IN", {
+            month: "short",
+            day: "numeric",
+            year: "numeric",
+          })
+        : "-";
+      return {
+        orderId: `#${(order._id || "").slice(-8).toUpperCase()}`,
+        customer: customerName,
+        itemsCount: order.orderItems?.length || 1,
+        amount: isExcel ? (order.totalPrice || 0) : formatPdfCurrency(order.totalPrice),
+        status: order.orderStatus || "Processing",
+        date: orderDate,
+      };
+    });
+
+    const sections = [
+      {
+        title: "1. Key Performance Indicators",
+        description: "Summary of platform revenue, order volume, and catalog size.",
+        columns: [
+          { key: "metric", label: "Performance Metric" },
+          { key: "value", label: isExcel ? "Value (INR / Count)" : "Value" },
+          { key: "period", label: "Period / Growth Note" },
+        ],
+        rows: kpiRows,
+      },
+      {
+        title: "2. Sales & Revenue Trends",
+        description: `Timeline breakdown for the selected period (${PERIOD_LABEL[period]}).`,
+        columns: [
+          { key: "date", label: "Date / Period" },
+          { key: "orders", label: "Orders Count" },
+          { key: "revenue", label: isExcel ? "Revenue (INR)" : "Revenue" },
+        ],
+        rows: trendRows,
+      },
+      {
+        title: "3. Top Selling Products",
+        description: "Highest performing catalog items by volume and revenue.",
+        columns: [
+          { key: "rank", label: "#" },
+          { key: "name", label: "Product Name" },
+          { key: "units", label: "Units Sold" },
+          { key: "revenue", label: isExcel ? "Total Revenue (INR)" : "Total Revenue" },
+        ],
+        rows: topProductRows,
+      },
+    ];
+
+    if (recentOrderRows.length > 0) {
+      sections.push({
+        title: "4. Recent Orders Summary",
+        description: "Latest customer orders placed on the platform.",
+        columns: [
+          { key: "orderId", label: "Order ID" },
+          { key: "customer", label: "Customer Name" },
+          { key: "itemsCount", label: "Items" },
+          { key: "amount", label: isExcel ? "Order Total (INR)" : "Order Total" },
+          { key: "status", label: "Status" },
+          { key: "date", label: "Order Date" },
+        ],
+        rows: recentOrderRows,
+      });
+    }
+
+    return sections;
+  };
+
   const generatePDFReport = async () => {
     setIsGeneratingPDF(true);
     try {
-      const rows = [
-        {
-          section: "Key Metrics",
-          name: "Total Sales",
-          value1: formatPdfCurrency(chartTotals.revenue),
-          value2: PERIOD_LABEL[period],
-        },
-        {
-          section: "Key Metrics",
-          name: "Total Orders",
-          value1: chartTotals.sales.toLocaleString(),
-          value2: PERIOD_LABEL[period],
-        },
-        {
-          section: "Key Metrics",
-          name: "New Users",
-          value1: stats.newUsers?.toLocaleString() || "0",
-          value2: "-",
-        },
-        {
-          section: "Key Metrics",
-          name: "Total Products",
-          value1: stats.totalProducts?.toLocaleString() || "0",
-          value2: "-",
-        },
-        ...(Array.isArray(chartExportData.data)
-          ? chartExportData.data.map((entry) => ({
-              section: "Sales Trend",
-              name: formatReportDateLabel(entry),
-              value1: (entry.sales ?? 0).toLocaleString("en-IN"),
-              value2: formatPdfCurrency(entry.revenue),
-            }))
-          : []),
-        ...visibleBestSellingProducts.map((product) => ({
-          section: "Top Selling Products",
-          name: product.name || "-",
-          value1: product.unitsSold?.toString() || "0",
-          value2: formatPdfCurrency(product.totalRevenue),
-        })),
-      ];
-
+      const sections = buildDashboardReportSections(false);
       await downloadPdfReport({
         filename: `Sales_Report_${new Date().toISOString().split("T")[0]}`,
         title: "Sales & Performance Report",
         meta: [
-          `Generated on: ${new Date().toLocaleString()}`,
-          `Period: ${PERIOD_LABEL[period]}`,
+          `Generated on: ${new Date().toLocaleString("en-IN")}`,
+          `Reporting Period: ${PERIOD_LABEL[period]}`,
           `Date Range: ${getReportDateRangeLabel(
             chartExportData.period || period,
             chartExportData.refDate,
           )}`,
         ],
-        columns: [
-          { key: "section", label: "Section" },
-          { key: "name", label: "Name" },
-          { key: "value1", label: "Value 1" },
-          { key: "value2", label: "Value 2" },
-        ],
-        rows,
+        sections,
       });
     } catch (err) {
       console.error("PDF Generation Error:", err);
@@ -240,57 +313,23 @@ export default function AdminDashboard() {
   const generateExcelReport = async () => {
     setIsGeneratingPDF(true);
     try {
-      const rows = [
-        {
-          Section: "Key Metrics",
-          Name: "Total Sales",
-          "Value 1": chartTotals.revenue,
-          "Value 2": PERIOD_LABEL[period],
-        },
-        {
-          Section: "Key Metrics",
-          Name: "Total Orders",
-          "Value 1": chartTotals.sales,
-          "Value 2": PERIOD_LABEL[period],
-        },
-        {
-          Section: "Key Metrics",
-          Name: "New Users",
-          "Value 1": stats.newUsers || 0,
-          "Value 2": "-",
-        },
-        {
-          Section: "Key Metrics",
-          Name: "Total Products",
-          "Value 1": stats.totalProducts || 0,
-          "Value 2": "-",
-        },
-        ...(Array.isArray(chartExportData.data)
-          ? chartExportData.data.map((entry) => ({
-              Section: "Sales Trend",
-              Name: formatReportDateLabel(entry),
-              "Value 1": entry.sales ?? 0,
-              "Value 2": entry.revenue ?? 0,
-            }))
-          : []),
-        ...visibleBestSellingProducts.map((product) => ({
-          Section: "Top Selling Products",
-          Name: product.name || "-",
-          "Value 1": product.unitsSold || 0,
-          "Value 2": product.totalRevenue || 0,
-        })),
-      ];
-
-      downloadCsvReport({
+      const sections = buildDashboardReportSections(true);
+      await downloadExcelReport({
         filename: `Sales_Report_${new Date().toISOString().split("T")[0]}`,
-        columns: [
-          { key: "Section", label: "Section" },
-          { key: "Name", label: "Name" },
-          { key: "Value 1", label: "Value 1" },
-          { key: "Value 2", label: "Value 2" },
+        title: "Studio By Sheetal - Sales & Performance Report",
+        meta: [
+          `Generated on: ${new Date().toLocaleString("en-IN")}`,
+          `Reporting Period: ${PERIOD_LABEL[period]}`,
+          `Date Range: ${getReportDateRangeLabel(
+            chartExportData.period || period,
+            chartExportData.refDate,
+          )}`,
         ],
-        rows,
+        sections,
       });
+    } catch (err) {
+      console.error("Excel Generation Error:", err);
+      alert("Failed to generate Excel report. Please try again.");
     } finally {
       setIsGeneratingPDF(false);
     }

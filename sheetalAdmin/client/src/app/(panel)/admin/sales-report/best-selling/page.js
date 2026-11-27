@@ -15,7 +15,11 @@ import PageHeader from "@/components/admin/layout/PageHeader";
 import BestSellingProducts from "@/components/admin/sales/BestSellingProducts";
 import { getBestSellingItems } from "@/services/salesService";
 import { getPaginationRange } from "@/utils/pagination";
-import { downloadCsvReport, downloadPdfReport } from "@/utils/reportExport";
+import {
+  downloadCsvReport,
+  downloadExcelReport,
+  downloadPdfReport,
+} from "@/utils/reportExport";
 import { useDateRange } from "@/hooks/useDateRange";
 
 const LIMIT_OPTIONS = [20, 50, 100, 200, 500];
@@ -184,12 +188,18 @@ export default function BestSellingPage() {
   const handleExportExcel = async () => {
     setIsExporting(true);
     try {
-      downloadCsvReport({
+      await downloadExcelReport({
         filename: `best_selling_${rangeType}_${new Date().toISOString().split("T")[0]}`,
+        title: "Studio By Sheetal - Best Selling Products Report",
+        meta: [
+          `Period: ${rangeType}`,
+          `Date Range: ${dateRangeLabel}`,
+          `Generated on: ${new Date().toLocaleString("en-IN")}`,
+        ],
         columns: [
           { key: "name", label: "Product" },
           { key: "unitsSold", label: "Units Sold" },
-          { key: "totalRevenue", label: "Revenue" },
+          { key: "totalRevenue", label: "Revenue (INR)" },
         ],
         rows: sortedProducts.map((product) => ({
           name: product.name || "-",

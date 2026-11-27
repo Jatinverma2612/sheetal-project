@@ -19,7 +19,11 @@ import AdminStatCard from "@/components/admin/common/AdminStatCard";
 import PageHeader from "@/components/admin/layout/PageHeader";
 import AbandonedCartDetailsModal from "@/components/admin/sales/AbandonedCartDetailsModal";
 import AbandonedCartStepsModal from "@/components/admin/sales/AbandonedCartStepsModal";
-import { downloadCsvReport, downloadPdfReport } from "@/utils/reportExport";
+import {
+  downloadCsvReport,
+  downloadExcelReport,
+  downloadPdfReport,
+} from "@/utils/reportExport";
 import { getAbandonedCarts } from "@/services/salesService";
 import { getCoupons } from "@/services/couponService";
 import { getPaginationRange } from "@/utils/pagination";
@@ -214,7 +218,18 @@ export default function AbandonedCartsPage() {
           rows,
         });
       } else {
-        downloadCsvReport({ filename, columns, rows });
+        await downloadExcelReport({
+          filename,
+          title: "Studio By Sheetal - Abandoned Carts Report",
+          meta: [
+            `Status Filter: ${statusFilter}`,
+            `Date Range: ${dateRangeLabel}`,
+            `Generated on: ${new Date().toLocaleString("en-IN")}`,
+            `Rows: ${rows.length}`,
+          ],
+          columns,
+          rows,
+        });
       }
     } finally {
       setIsExporting(false);

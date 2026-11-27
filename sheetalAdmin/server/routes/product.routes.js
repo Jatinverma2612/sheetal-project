@@ -24,6 +24,8 @@ import {
   reorderProducts,
   reorderSingleProduct,
   generateSchema,
+  bulkUpdateProductSeo,
+  bulkGenerateProductSeo,
 } from "../controllers/product.controller.js";
 
 import { isAuthenticated, isAdmin } from "../middlewares/auth.middleware.js";
@@ -55,6 +57,18 @@ router.patch("/admin/:id/star", isAuthenticated, isAdmin, toggleStarProduct);
 router.post("/admin/reorder", isAuthenticated, isAdmin, reorderProducts);
 router.patch("/admin/reorder", isAuthenticated, isAdmin, reorderSingleProduct);
 router.post("/admin/generate-schema", isAuthenticated, isAdmin, generateSchema);
+router.post(
+  "/admin/bulk-update-seo",
+  isAuthenticated,
+  isAdmin,
+  bulkUpdateProductSeo,
+);
+router.post(
+  "/admin/bulk-generate-seo",
+  isAuthenticated,
+  isAdmin,
+  bulkGenerateProductSeo,
+);
 
 router.post(
   "/admin/import",

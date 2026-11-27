@@ -237,7 +237,7 @@ const handleSubmit = async () => {
                 <li className="flex gap-2">
                   <span className="mt-1 h-1.5 w-1.5 rounded-full bg-slate-900 shrink-0" />
                   <span>
-                    New columns supported: <span className="font-semibold">Trending, NewArrival, Collection, Starred, DisplayCollections, EventTags, KeyBenefits, ProductVideo, ProductGallery, GST, Threshold, BrandInfo, Warranty, ReturnPolicy</span>.
+                    Supported columns: <span className="font-semibold">Trending, NewArrival, Collection, Starred, DisplayCollections, EventTags, KeyBenefits, ProductVideo, ProductGallery, GST, Threshold, BrandInfo, Warranty, ReturnPolicy</span>, and SEO columns: <span className="font-semibold">MetaTitle, MetaDescription, MetaKeywords, CanonicalUrl</span> (automatically generated if left blank).
                   </span>
                 </li>
                 <li className="flex gap-2">

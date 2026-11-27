@@ -128,6 +128,38 @@ export const bulkImportProducts = async (formData) => {
   return handleResponse(res);
 };
 
+export const bulkUpdateProductSeo = async (products) => {
+  const res = await fetchWithTimeout(
+    `${API_BASE_URL}/products/admin/bulk-update-seo`,
+    {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        ...getAuthHeaders(),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ products }),
+    },
+  );
+  return handleResponse(res);
+};
+
+export const bulkGenerateProductSeo = async (productIds) => {
+  const res = await fetchWithTimeout(
+    `${API_BASE_URL}/products/admin/bulk-generate-seo`,
+    {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        ...getAuthHeaders(),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ productIds }),
+    },
+  );
+  return handleResponse(res);
+};
+
 export const downloadSampleExcel = async () => {
   const res = await fetch(`${API_BASE_URL}/products/admin/sample-excel`, {
     credentials: "include",
