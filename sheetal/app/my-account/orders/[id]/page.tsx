@@ -4,7 +4,7 @@ import React, { useEffect, useState, useMemo } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { getOrderById } from "../../../services/orderService";
+import { getOrderById, requestOrderReturn } from "../../../services/orderService";
 import { addReview } from "../../../services/productService";
 import { getApiImageUrl } from "../../../services/api";
 import toast from "react-hot-toast";
@@ -455,6 +455,186 @@ const ReviewModal = ({
     );
 };
 
+// ─── Return / Exchange Modal ──────────────────────────────────────────────────
+
+const RETURN_REASONS = [
+    "Wrong Size",
+    "Defective Product",
+    "Quality not as expected",
+    "Changed my mind",
+    "Wrong item sent",
+];
+
+const ReturnModal = ({
+    orderId,
+    item,
+    onClose,
+    onSuccess,
+}: {
+    orderId: string;
+    item: OrderItem;
+    onClose: () => void;
+    onSuccess?: () => void;
+}) => {
+    const [type, setType] = useState<"Return" | "Exchange">("Return");
+    const [reason, setReason] = useState(RETURN_REASONS[0]);
+    const [details, setDetails] = useState("");
+    const [submitting, setSubmitting] = useState(false);
+
+    const handleSubmit = async () => {
+        const productId =
+            item.product && typeof item.product === "object"
+                ? item.product._id
+                : typeof item.product === "string"
+                  ? item.product
+                  : null;
+
+        try {
+            setSubmitting(true);
+            const res = await requestOrderReturn({
+                orderId,
+                productId,
+                type,
+                reason,
+                details: details.trim(),
+            });
+
+            if (res && res.success !== false) {
+                toast.success(`${type} request submitted successfully`);
+                onSuccess?.();
+                onClose();
+            } else {
+                toast.error(res?.message || `Failed to submit ${type.toLowerCase()} request`);
+            }
+        } catch (err: unknown) {
+            const message =
+                err instanceof Error
+                    ? err.message
+                    : `Failed to submit ${type.toLowerCase()} request`;
+            toast.error(message);
+        } finally {
+            setSubmitting(false);
+        }
+    };
+
+    return (
+        <ModalShell title={`${type} Product`} onClose={onClose}>
+            <div className="flex gap-3 mb-4 pb-4 border-b border-gray-100">
+                <div className="w-16 h-20 bg-gray-100 rounded-lg overflow-hidden shrink-0 relative">
+                    <Image
+                        src={getApiImageUrl(item.image)}
+                        alt={item.name}
+                        fill
+                        className="object-cover"
+                    />
+                </div>
+                <div className="flex-1 min-w-0">
+                    <p className="text-sm font-semibold text-gray-900 leading-snug line-clamp-2">
+                        {item.name}
+                    </p>
+                    <p className="text-xs text-gray-500 mt-1">
+                        {item.variant?.color || "Default"} · Size {item.variant?.size || "Free Size"}
+                    </p>
+                    <p className="text-xs text-gray-400 mt-1">
+                        Order #{orderId.slice(-8).toUpperCase()}
+                    </p>
+                </div>
+            </div>
+
+            <div className="mb-4">
+                <label className="block text-xs font-semibold text-gray-700 mb-1.5">
+                    Request Type
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                    {(["Return", "Exchange"] as const).map((t) => (
+                        <button
+                            key={t}
+                            type="button"
+                            onClick={() => setType(t)}
+                            disabled={submitting}
+                            className={`py-2 px-3 text-xs font-semibold rounded-lg border transition cursor-pointer text-center ${
+                                type === t
+                                    ? "border-[#a97f0f] bg-[#fbf7ed] text-[#855f0b]"
+                                    : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"
+                            }`}
+                        >
+                            {t}
+                        </button>
+                    ))}
+                </div>
+            </div>
+
+            <div className="mb-4">
+                <label className="block text-xs font-semibold text-gray-700 mb-1.5">
+                    Reason for {type}
+                </label>
+                <div className="relative">
+                    <select
+                        value={reason}
+                        onChange={(e) => setReason(e.target.value)}
+                        disabled={submitting}
+                        className="w-full appearance-none bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-700 focus:outline-none focus:ring-1 focus:ring-[#a97f0f] focus:border-[#a97f0f] cursor-pointer disabled:bg-gray-50 disabled:text-gray-400"
+                    >
+                        {RETURN_REASONS.map((r) => (
+                            <option key={r} value={r}>
+                                {r}
+                            </option>
+                        ))}
+                    </select>
+                    <svg
+                        className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-500"
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                    >
+                        <path d="m6 9 6 6 6-6" />
+                    </svg>
+                </div>
+            </div>
+
+            <div className="mb-4">
+                <label className="block text-xs font-semibold text-gray-700 mb-1.5">
+                    Additional Details (Optional)
+                </label>
+                <textarea
+                    value={details}
+                    onChange={(e) => setDetails(e.target.value)}
+                    placeholder={`Please provide any extra information about your ${type.toLowerCase()} request…`}
+                    rows={3}
+                    disabled={submitting}
+                    className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-700 resize-none focus:outline-none focus:ring-1 focus:ring-[#a97f0f] focus:border-[#a97f0f] placeholder-gray-400 disabled:bg-gray-50 disabled:text-gray-400"
+                />
+            </div>
+
+            <p className="text-[10px] text-gray-400 mb-4 leading-relaxed">
+                Our customer support team will review your request within 24-48 business hours. Please ensure the product is unused with original tags intact.
+            </p>
+
+            <div className="flex gap-3">
+                <button
+                    type="button"
+                    onClick={onClose}
+                    disabled={submitting}
+                    className="flex-1 py-2.5 rounded-lg border border-gray-200 text-sm font-medium text-gray-600 hover:bg-gray-50 transition cursor-pointer disabled:opacity-50"
+                >
+                    Cancel
+                </button>
+                <button
+                    type="button"
+                    onClick={handleSubmit}
+                    disabled={submitting}
+                    className="flex-1 py-2.5 rounded-lg bg-gray-900 text-white text-sm font-semibold hover:bg-black transition cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                    {submitting ? "Submitting..." : "Submit Request"}
+                </button>
+            </div>
+        </ModalShell>
+    );
+};
+
 // ─── Section heading (matches HTML .head style) ───────────────────────────────
 
 const SectionHead = ({ children }: { children: React.ReactNode }) => (
@@ -499,6 +679,7 @@ const OrderDetailPage = () => {
     const [error, setError] = useState<string | null>(null);
     const [showTracking, setShowTracking] = useState(false);
     const [reviewItem, setReviewItem] = useState<OrderItem | null>(null);
+    const [returnItem, setReturnItem] = useState<OrderItem | null>(null);
 
     const taxBreakdown = useMemo(() => {
         if (!order || !Array.isArray(order.orderItems) || order.orderItems.length === 0) {
@@ -926,7 +1107,10 @@ const OrderDetailPage = () => {
                             >
                                 {item.isReviewed ? "Review Submitted" : "Write Review"}
                             </button>
-                            <button className="flex-1 min-w-[80px] py-2 rounded border border-gray-300 bg-white text-xs font-semibold text-gray-700 hover:bg-gray-50 transition cursor-pointer">
+                            <button
+                                onClick={() => setReturnItem(item)}
+                                className="flex-1 min-w-[80px] py-2 rounded border border-gray-300 bg-white text-xs font-semibold text-gray-700 hover:bg-gray-50 transition cursor-pointer"
+                            >
                                 Return
                             </button>
                             <button
@@ -1154,6 +1338,14 @@ const OrderDetailPage = () => {
                 <ReviewModal
                     item={reviewItem}
                     onClose={() => setReviewItem(null)}
+                    onSuccess={() => fetchOrder()}
+                />
+            )}
+            {returnItem && (
+                <ReturnModal
+                    orderId={order._id}
+                    item={returnItem}
+                    onClose={() => setReturnItem(null)}
                     onSuccess={() => fetchOrder()}
                 />
             )}

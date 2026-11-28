@@ -46,6 +46,8 @@ router.get("/collections", getCollectionProducts);
 router.get("/admin/stats", isAuthenticated, isAdmin, getProductStats);
 router.get("/admin/sample-excel", isAuthenticated, isAdmin, getSampleExcel);
 router.get("/admin/reviews", isAuthenticated, isAdmin, getAllReviews);
+router.put("/admin/reviews/:id", isAuthenticated, isAdmin, updateReviewStatus);
+router.delete("/admin/reviews", isAuthenticated, isAdmin, deleteReview);
 router.get("/admin/low-stock", isAuthenticated, isAdmin, getLowStockProducts);
 router.get(
   "/admin/most-viewed",
@@ -117,8 +119,6 @@ router.put(
 );
 
 router.delete("/admin/:id", isAuthenticated, isAdmin, deleteProduct);
-router.put("/admin/reviews/:id", isAuthenticated, isAdmin, updateReviewStatus);
-router.delete("/admin/reviews", isAuthenticated, isAdmin, deleteReview);
 
 // ─── View increment ───────────────────────────────────────────────────────────
 router.post("/view/:id", incrementViewCount);

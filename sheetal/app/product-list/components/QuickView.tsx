@@ -454,10 +454,6 @@ const QuickView: React.FC<QuickViewProps> = ({ productSlug, onClose }) => {
     }
   }, [galleryImages, selectedImage]);
 
-  if (!productSlug) {
-    return null;
-  }
-
   const { allUniqueColors, allSizesForDisplay, colorToAvailableSizesMap } =
     React.useMemo(() => {
       const colors: { name: string; image: string }[] = [];
@@ -544,6 +540,10 @@ const QuickView: React.FC<QuickViewProps> = ({ productSlug, onClose }) => {
     if (!product) return;
     toggleProductInWishlist(product._id, product);
   }, [product, toggleProductInWishlist]);
+
+  if (!productSlug) {
+    return null;
+  }
 
   return (
     <div

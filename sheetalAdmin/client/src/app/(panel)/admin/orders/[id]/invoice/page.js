@@ -53,7 +53,43 @@ const formatAddressLines = (address = emptyAddress) => {
   return lines.length > 0 ? lines : ["Not configured"];
 };
 
-const computeTaxBreakdown = (items, discountAmount = 0) => {
+const resolveItemGstRate = (item, fallbackGlobalTax = 0) => {
+  if (item.product?.category?.noGst) {
+    return 0;
+  }
+
+  if (
+    item.gstPercent !== undefined &&
+    item.gstPercent !== null &&
+    Number(item.gstPercent) > 0
+  ) {
+    return Number(item.gstPercent);
+  }
+
+  if (
+    item.product?.gstPercent !== undefined &&
+    item.product?.gstPercent !== null &&
+    Number(item.product.gstPercent) > 0
+  ) {
+    return Number(item.product.gstPercent);
+  }
+
+  if (
+    item.product?.category?.gstPercent !== undefined &&
+    item.product?.category?.gstPercent !== null &&
+    Number(item.product.category.gstPercent) > 0
+  ) {
+    return Number(item.product.category.gstPercent);
+  }
+
+  return Number(fallbackGlobalTax) || 0;
+};
+
+const computeTaxBreakdown = (
+  items,
+  discountAmount = 0,
+  fallbackGlobalTax = 0,
+) => {
   if (!Array.isArray(items) || items.length === 0) {
     return {
       subtotalExclTax: 0,
@@ -77,20 +113,7 @@ const computeTaxBreakdown = (items, discountAmount = 0) => {
   const ratesUsed = [];
 
   items.forEach((item) => {
-    const gstRate =
-      item.gstPercent !== undefined &&
-      item.gstPercent !== null &&
-      Number(item.gstPercent) > 0
-        ? Number(item.gstPercent)
-        : item.product?.gstPercent !== undefined &&
-            item.product?.gstPercent !== null &&
-            Number(item.product.gstPercent) > 0
-          ? Number(item.product.gstPercent)
-          : item.product?.category?.gstPercent !== undefined &&
-              item.product?.category?.gstPercent !== null &&
-              Number(item.product.category.gstPercent) > 0
-            ? Number(item.product.category.gstPercent)
-            : 0;
+    const gstRate = resolveItemGstRate(item, fallbackGlobalTax);
 
     if (gstRate > 0 && !ratesUsed.includes(gstRate)) {
       ratesUsed.push(gstRate);
@@ -148,6 +171,7 @@ function AdminInvoicePageInner() {
     shippingAddress: emptyAddress,
     billingAddress: emptyAddress,
   });
+  const [globalTax, setGlobalTax] = useState(0);
   const [globalHsnCode, setGlobalHsnCode] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -195,6 +219,7 @@ function AdminInvoicePageInner() {
         if (settingsRes.status === "fulfilled") {
           const res = settingsRes.value;
           if (res?.success && res?.data) {
+            setGlobalTax(res.data.taxPercentage || 0);
             setGlobalHsnCode(res.data.globalHsnCode || "");
           }
         }
@@ -226,6 +251,77 @@ function AdminInvoicePageInner() {
 
     return () => window.clearTimeout(timer);
   }, [shouldAutoPrint, loading, error, order]);
+
+  const displayItems = useMemo(() => {
+    if (!order || !Array.isArray(order.orderItems)) return [];
+
+    if (queryItemId) {
+      const single = order.orderItems.filter(
+        (it) => it._id === queryItemId || it.product?._id === queryItemId
+      );
+      if (single.length > 0) return single;
+    }
+
+    const nonCancelled = order.orderItems.filter(
+      (it) => it.itemStatus !== "Cancelled"
+    );
+    const delivered = nonCancelled.filter(
+      (it) => it.itemStatus === "Delivered"
+    );
+
+    return delivered.length > 0 ? delivered : nonCancelled;
+  }, [order, queryItemId]);
+
+  const allGrossTotal = useMemo(() => {
+    if (!order || !Array.isArray(order.orderItems)) return 0;
+    return order.orderItems.reduce(
+      (acc, it) => acc + (Number(it.price) || 0) * (Number(it.quantity) || 1),
+      0
+    );
+  }, [order]);
+
+  const displayGrossTotal = useMemo(() => {
+    return displayItems.reduce(
+      (acc, it) => acc + (Number(it.price) || 0) * (Number(it.quantity) || 1),
+      0
+    );
+  }, [displayItems]);
+
+  const displayDiscount = useMemo(() => {
+    if (!order || !order.discountPrice || allGrossTotal <= 0) return 0;
+    return Math.round((order.discountPrice * (displayGrossTotal / allGrossTotal)) * 100) / 100;
+  }, [order, allGrossTotal, displayGrossTotal]);
+
+  const taxBreakdown = useMemo(
+    () => computeTaxBreakdown(displayItems, displayDiscount, globalTax),
+    [displayItems, displayDiscount, globalTax]
+  );
+
+  const isSingleItemInvoice = Boolean(queryItemId);
+
+  const displayShipping = useMemo(() => {
+    if (!order) return 0;
+    if (isSingleItemInvoice) {
+      return order.orderItems.filter(it => it.itemStatus !== "Cancelled").length === 1
+        ? Number(order.shippingPrice || 0)
+        : 0;
+    }
+    return Number(order.shippingPrice || 0);
+  }, [order, isSingleItemInvoice]);
+
+  const displayPlatformFee = useMemo(() => {
+    if (!order) return 0;
+    if (isSingleItemInvoice) {
+      return order.orderItems.filter(it => it.itemStatus !== "Cancelled").length === 1
+        ? Number(order.platformFee || 0)
+        : 0;
+    }
+    return Number(order.platformFee || 0);
+  }, [order, isSingleItemInvoice]);
+
+  const displayTotalAmount = useMemo(() => {
+    return Math.max(0, taxBreakdown.netItemsTotal + displayShipping + displayPlatformFee);
+  }, [taxBreakdown.netItemsTotal, displayShipping, displayPlatformFee]);
 
   if (loading) {
     return (
@@ -273,77 +369,6 @@ function AdminInvoicePageInner() {
     ? `I${shortId(order._id)}-${shortId(queryItemId).slice(-4)}`
     : `I${shortId(order._id)}`;
   const paymentMode = formatPaymentMode(order.paymentInfo);
-
-  const displayItems = useMemo(() => {
-    if (!order || !Array.isArray(order.orderItems)) return [];
-
-    if (queryItemId) {
-      const single = order.orderItems.filter(
-        (it) => it._id === queryItemId || it.product?._id === queryItemId
-      );
-      if (single.length > 0) return single;
-    }
-
-    const nonCancelled = order.orderItems.filter(
-      (it) => it.itemStatus !== "Cancelled"
-    );
-    const delivered = nonCancelled.filter(
-      (it) => it.itemStatus === "Delivered"
-    );
-
-    return delivered.length > 0 ? delivered : nonCancelled;
-  }, [order, queryItemId]);
-
-  const allGrossTotal = useMemo(() => {
-    if (!order || !Array.isArray(order.orderItems)) return 0;
-    return order.orderItems.reduce(
-      (acc, it) => acc + (Number(it.price) || 0) * (Number(it.quantity) || 1),
-      0
-    );
-  }, [order]);
-
-  const displayGrossTotal = useMemo(() => {
-    return displayItems.reduce(
-      (acc, it) => acc + (Number(it.price) || 0) * (Number(it.quantity) || 1),
-      0
-    );
-  }, [displayItems]);
-
-  const displayDiscount = useMemo(() => {
-    if (!order || !order.discountPrice || allGrossTotal <= 0) return 0;
-    return Math.round((order.discountPrice * (displayGrossTotal / allGrossTotal)) * 100) / 100;
-  }, [order, allGrossTotal, displayGrossTotal]);
-
-  const taxBreakdown = useMemo(
-    () => computeTaxBreakdown(displayItems, displayDiscount),
-    [displayItems, displayDiscount]
-  );
-
-  const isSingleItemInvoice = Boolean(queryItemId);
-
-  const displayShipping = useMemo(() => {
-    if (!order) return 0;
-    if (isSingleItemInvoice) {
-      return order.orderItems.filter(it => it.itemStatus !== "Cancelled").length === 1
-        ? Number(order.shippingPrice || 0)
-        : 0;
-    }
-    return Number(order.shippingPrice || 0);
-  }, [order, isSingleItemInvoice]);
-
-  const displayPlatformFee = useMemo(() => {
-    if (!order) return 0;
-    if (isSingleItemInvoice) {
-      return order.orderItems.filter(it => it.itemStatus !== "Cancelled").length === 1
-        ? Number(order.platformFee || 0)
-        : 0;
-    }
-    return Number(order.platformFee || 0);
-  }, [order, isSingleItemInvoice]);
-
-  const displayTotalAmount = useMemo(() => {
-    return Math.max(0, taxBreakdown.netItemsTotal + displayShipping + displayPlatformFee);
-  }, [taxBreakdown.netItemsTotal, displayShipping, displayPlatformFee]);
   const shippingAddressLines = [
     order.shippingAddress?.addressLine1,
     [
@@ -543,20 +568,7 @@ function AdminInvoicePageInner() {
                                     </tr>
                                   ) : (
                                     displayItems.map((item) => {
-                                      const gstRate =
-                                        item.gstPercent !== undefined &&
-                                        item.gstPercent !== null &&
-                                        item.gstPercent > 0
-                                          ? item.gstPercent
-                                          : item.product?.gstPercent !== undefined &&
-                                              item.product?.gstPercent !== null &&
-                                              item.product.gstPercent > 0
-                                            ? item.product.gstPercent
-                                            : item.product?.category?.gstPercent !== undefined &&
-                                                item.product?.category?.gstPercent !== null &&
-                                                item.product.category.gstPercent > 0
-                                              ? item.product.category.gstPercent
-                                              : 0;
+                                      const gstRate = resolveItemGstRate(item, globalTax);
                                       const hsn =
                                         item.hsnCode ||
                                         item.product?.category?.hsnCode ||
@@ -732,7 +744,7 @@ function AdminInvoicePageInner() {
                               </strong>
                             </p>
                             <p className="leading-[25px] my-4">
-                              <strong>{order.shippingAddress.fullName}</strong>
+                              <strong>{order.shippingAddress?.fullName}</strong>
                               <br />
                               {shippingAddressLines.map((line) => (
                                 <span key={line}>
@@ -742,11 +754,12 @@ function AdminInvoicePageInner() {
                               ))}
                             </p>
                             <p className="my-4">
-                              <strong>Email:</strong> Not available
+                              <strong>Email:</strong>{" "}
+                              {order.user?.email || order.email || "Not available"}
                             </p>
                             <p className="my-4">
                               <strong>Phone no.:</strong>{" "}
-                              {order.shippingAddress.phoneNumber}
+                              {order.shippingAddress?.phoneNumber}
                             </p>
                           </td>
                           <td className="align-top text-[16px] text-[#111111]">
@@ -756,7 +769,7 @@ function AdminInvoicePageInner() {
                               </strong>
                             </p>
                             <p className="leading-[25px] my-4">
-                              <strong>{order.shippingAddress.fullName}</strong>
+                              <strong>{order.shippingAddress?.fullName}</strong>
                               <br />
                               {shippingAddressLines.map((line) => (
                                 <span key={line}>
@@ -766,11 +779,12 @@ function AdminInvoicePageInner() {
                               ))}
                             </p>
                             <p className="my-4">
-                              <strong>Email:</strong> Not available
+                              <strong>Email:</strong>{" "}
+                              {order.user?.email || order.email || "Not available"}
                             </p>
                             <p className="my-4">
                               <strong>Phone no.:</strong>{" "}
-                              {order.shippingAddress.phoneNumber}
+                              {order.shippingAddress?.phoneNumber}
                             </p>
                           </td>
                         </tr>

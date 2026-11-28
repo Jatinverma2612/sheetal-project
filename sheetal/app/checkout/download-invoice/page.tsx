@@ -33,6 +33,7 @@ interface OrderItem {
       name?: string;
       hsnCode?: string;
       gstPercent?: number;
+      noGst?: boolean;
     } | null;
   } | null;
   name: string;
@@ -139,7 +140,43 @@ const formatAddressLines = (address: BasicInfoAddress) => {
   return lines.length > 0 ? lines : ["Not configured"];
 };
 
-const computeTaxBreakdown = (items: OrderItem[], discountAmount = 0) => {
+const resolveItemGstRate = (item: OrderItem, fallbackGlobalTax = 0) => {
+  if (item.product?.category?.noGst) {
+    return 0;
+  }
+
+  if (
+    item.gstPercent !== undefined &&
+    item.gstPercent !== null &&
+    Number(item.gstPercent) > 0
+  ) {
+    return Number(item.gstPercent);
+  }
+
+  if (
+    item.product?.gstPercent !== undefined &&
+    item.product?.gstPercent !== null &&
+    Number(item.product.gstPercent) > 0
+  ) {
+    return Number(item.product.gstPercent);
+  }
+
+  if (
+    item.product?.category?.gstPercent !== undefined &&
+    item.product?.category?.gstPercent !== null &&
+    Number(item.product.category.gstPercent) > 0
+  ) {
+    return Number(item.product.category.gstPercent);
+  }
+
+  return Number(fallbackGlobalTax) || 0;
+};
+
+const computeTaxBreakdown = (
+  items: OrderItem[],
+  discountAmount = 0,
+  fallbackGlobalTax = 0,
+) => {
   if (!Array.isArray(items) || items.length === 0) {
     return {
       subtotalExclTax: 0,
@@ -163,20 +200,7 @@ const computeTaxBreakdown = (items: OrderItem[], discountAmount = 0) => {
   const ratesUsed: number[] = [];
 
   items.forEach((item) => {
-    const gstRate =
-      item.gstPercent !== undefined &&
-      item.gstPercent !== null &&
-      Number(item.gstPercent) > 0
-        ? Number(item.gstPercent)
-        : item.product?.gstPercent !== undefined &&
-            item.product?.gstPercent !== null &&
-            Number(item.product.gstPercent) > 0
-          ? Number(item.product.gstPercent)
-          : item.product?.category?.gstPercent !== undefined &&
-              item.product?.category?.gstPercent !== null &&
-              Number(item.product.category.gstPercent) > 0
-            ? Number(item.product.category.gstPercent)
-            : 0;
+    const gstRate = resolveItemGstRate(item, fallbackGlobalTax);
 
     if (gstRate > 0 && !ratesUsed.includes(gstRate)) {
       ratesUsed.push(gstRate);
@@ -367,53 +391,6 @@ const InvoicePageInner = () => {
     fetchOrder();
   }, [queryOrderId, orderId, searchParams, router]);
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
-        <div className="bg-white p-8 rounded shadow-md text-center max-w-md w-full">
-          <div className="w-12 h-12 border-4 border-[#bd9951] border-t-transparent rounded-full animate-spin mx-auto mb-4" />
-          <p className="text-gray-600">Loading invoice...</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (error || !order) {
-    return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
-        <div className="bg-white p-8 rounded shadow-md text-center max-w-md w-full">
-          <h1 className="text-xl font-bold text-red-600 mb-2">
-            Invoice unavailable
-          </h1>
-          <p className="text-gray-600 mb-4 text-sm">
-            {error || "We couldn't find the order for this invoice."}
-          </p>
-          <div className="space-y-3">
-            <button
-              onClick={() => router.back()}
-              className="block w-full bg-black text-white py-3 rounded font-semibold hover:bg-gray-800 transition"
-            >
-              Go Back
-            </button>
-            <Link
-              href="/my-account/orders"
-              className="block w-full border border-gray-300 text-gray-700 py-3 rounded font-semibold hover:bg-gray-50 transition"
-            >
-              View Orders
-            </Link>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  const invoiceDate = fmtDate(order.createdAt);
-  const orderDate = fmtDate(order.createdAt);
-  const invoiceNumber = queryItemId
-    ? `I${shortId(order._id)}-${shortId(queryItemId).slice(-4)}`
-    : `I${shortId(order._id)}`;
-  const paymentMode = formatPaymentMode(order.paymentInfo);
-
   const displayItems = useMemo(() => {
     if (!order || !Array.isArray(order.orderItems)) return [];
 
@@ -455,8 +432,8 @@ const InvoicePageInner = () => {
   }, [order, allGrossTotal, displayGrossTotal]);
 
   const taxBreakdown = useMemo(
-    () => computeTaxBreakdown(displayItems, displayDiscount),
-    [displayItems, displayDiscount]
+    () => computeTaxBreakdown(displayItems, displayDiscount, globalTax),
+    [displayItems, displayDiscount, globalTax]
   );
 
   const isSingleItemInvoice = Boolean(queryItemId);
@@ -484,6 +461,59 @@ const InvoicePageInner = () => {
   const displayTotalAmount = useMemo(() => {
     return Math.max(0, taxBreakdown.netItemsTotal + displayShipping + displayPlatformFee);
   }, [taxBreakdown.netItemsTotal, displayShipping, displayPlatformFee]);
+
+  if (loading) {
+    return (
+      <>
+        <HideStorefrontHeader />
+        <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
+          <div className="bg-white p-8 rounded shadow-md text-center max-w-md w-full">
+            <div className="w-12 h-12 border-4 border-[#bd9951] border-t-transparent rounded-full animate-spin mx-auto mb-4" />
+            <p className="text-gray-600">Loading invoice...</p>
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  if (error || !order) {
+    return (
+      <>
+        <HideStorefrontHeader />
+        <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
+          <div className="bg-white p-8 rounded shadow-md text-center max-w-md w-full">
+            <h1 className="text-xl font-bold text-red-600 mb-2">
+              Invoice unavailable
+            </h1>
+            <p className="text-gray-600 mb-4 text-sm">
+              {error || "We couldn't find the order for this invoice."}
+            </p>
+            <div className="space-y-3">
+              <button
+                onClick={() => router.back()}
+                className="block w-full bg-black text-white py-3 rounded font-semibold hover:bg-gray-800 transition"
+              >
+                Go Back
+              </button>
+              <Link
+                href="/my-account/orders"
+                className="block w-full border border-gray-300 text-gray-700 py-3 rounded font-semibold hover:bg-gray-50 transition"
+              >
+                View Orders
+              </Link>
+            </div>
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  const invoiceDate = fmtDate(order.createdAt);
+  const orderDate = fmtDate(order.createdAt);
+  const invoiceNumber = queryItemId
+    ? `I${shortId(order._id)}-${shortId(queryItemId).slice(-4)}`
+    : `I${shortId(order._id)}`;
+  const paymentMode = formatPaymentMode(order.paymentInfo);
   const shippingAddress = order.shippingAddress || ({} as Order["shippingAddress"]);
   const shippingAddressLines = [
     shippingAddress.addressLine1,
@@ -697,20 +727,7 @@ const InvoicePageInner = () => {
                                     </tr>
                                   ) : (
                                     displayItems.map((item) => {
-                                      const gstRate =
-                                        item.gstPercent !== undefined &&
-                                        item.gstPercent !== null &&
-                                        item.gstPercent > 0
-                                          ? item.gstPercent
-                                          : item.product?.gstPercent !== undefined &&
-                                              item.product?.gstPercent !== null &&
-                                              item.product.gstPercent > 0
-                                            ? item.product.gstPercent
-                                            : item.product?.category?.gstPercent !== undefined &&
-                                                item.product?.category?.gstPercent !== null &&
-                                                item.product.category.gstPercent > 0
-                                              ? item.product.category.gstPercent
-                                              : globalTax || 0;
+                                      const gstRate = resolveItemGstRate(item, globalTax);
 
                                       const hsn =
                                         item.hsnCode ||
@@ -865,7 +882,7 @@ const InvoicePageInner = () => {
                                         </strong>
                                       </p>
                                     </td>
-                                    <td className="border-y border-ccc text-[16px] text-left text-[#111111]">
+                                    <td className="border-y border-[#ccc] text-[16px] text-left text-[#111111]">
                                       <p className="text-[#111111] font-bold text-[16px] my-4 text-left">
                                         <strong className="text-[#111111]">
                                           {money(displayTotalAmount)}

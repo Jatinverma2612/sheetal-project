@@ -2,6 +2,7 @@ import razorpay from "../config/razorpay.js";
 import crypto from "crypto";
 import ErrorResponse from "../utils/ErrorResponse.js";
 import Order from "../models/order.model.js";
+import Product from "../models/product.model.js";
 import Coupon from "../models/coupon.model.js";
 import Cart from "../models/cart.model.js";
 import User from "../models/user.model.js";
@@ -269,7 +270,9 @@ export const createPaymentLinkService = async (
     // Shipping Logic check
     const freeShippingThreshold = Number(settings.freeShippingThreshold) || 0;
     const baseShippingFee = Number(settings.shippingFee) || 0;
-    const isFreeShippingCoupon = couponData?.offerType === "FreeShipping";
+    const isFreeShippingCoupon =
+      coupon?.offerType === "FreeShipping" ||
+      couponData?.offerType === "FreeShipping";
 
     if (
       isFreeShippingCoupon ||
