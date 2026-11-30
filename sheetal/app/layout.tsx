@@ -7,6 +7,8 @@ import StorefrontHeader from "./components/StorefrontHeader";
 import "./globals.css";
 import GlobalWidgets from "./components/GlobalWidgets";
 import JsonLd from "./components/JsonLd";
+import { FooterProvider } from "./components/FooterContext";
+import { fetchFooterDataNoStore } from "./components/footerData";
 
 const optima = localFont({
   src: [
@@ -91,6 +93,10 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   const seoSettings = await getSeoSettings();
+  const socialLinks = Array.isArray(seoSettings?.socialMediaLinks)
+    ? seoSettings.socialMediaLinks
+    : [];
+  const initialFooterData = await fetchFooterDataNoStore(socialLinks);
   const globalSchema =
     parseSchemaString(seoSettings.schema) || buildGlobalSchema(seoSettings);
 
@@ -105,6 +111,7 @@ export default async function RootLayout({
     "/my-account",
     "/wishlist",
     "/product-list",
+    "/search",
     "/contact-us"
   ].some(path => pathname === path || pathname.startsWith(path + "/"));
 
@@ -125,11 +132,13 @@ export default async function RootLayout({
           reverseOrder={false}
           containerStyle={{ zIndex: 999999 }}
         />
-        <div className="storefront-header">
-          <StorefrontHeader />
-        </div>
-        {children}
-        <GlobalWidgets />
+        <FooterProvider initialData={initialFooterData}>
+          <div className="storefront-header">
+            <StorefrontHeader />
+          </div>
+          {children}
+          <GlobalWidgets />
+        </FooterProvider>
       </body>
     </html>
   );

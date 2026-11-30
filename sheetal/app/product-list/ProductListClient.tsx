@@ -44,7 +44,7 @@ const ProductListContent = ({
   const pathname = usePathname();
   const categorySlug = propCategorySlug || searchParams.get("category");
   const subCategory = searchParams.get("subCategory");
-  const searchQuery = searchParams.get("search");
+  const searchQuery = searchParams.get("search") || searchParams.get("q");
   const fromLookbook = searchParams.get("fromLookbook") === "true";
   const lookbookCategorySlugs = (searchParams.get("categories") || "")
     .split(",")

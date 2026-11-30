@@ -1,14 +1,11 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { useSettings } from "../hooks/useSettings";
-import { getLogoUrl } from "../services/settingsService";
 import { usePathname } from "next/navigation";
 import { ArrowUp } from "lucide-react";
 import { createSubscriber } from "../services/newsletterServices";
-import { fetchFooterStaticPages } from "../services/staticPageService";
 import toast from "react-hot-toast";
 import type { SeoSocialLink } from "../services/seoSettingsService";
 
@@ -69,80 +66,14 @@ const FooterClient = ({
   logoUrl?: string;
   socialMediaLinks?: SeoSocialLink[];
 }) => {
-  const [resolvedLayout, setResolvedLayout] = useState(layout);
-  const { settings } = useSettings();
-  const logoUrl = initialLogoUrl || getLogoUrl(settings);
+  const logoUrl = initialLogoUrl || "/assets/335014072.png";
+  const resolvedLayout = layout;
 
   const [newsletterEmail, setNewsletterEmail] = useState("");
   const pathname = usePathname();
   const showBackToTop = pathname !== "/";
 
   const finalWhatsapp = whatsapp || "919958813913";
-
-  useEffect(() => {
-    setResolvedLayout(layout);
-  }, [layout]);
-
-  useEffect(() => {
-    let isActive = true;
-
-    const loadFooterPages = async () => {
-      const pages = await fetchFooterStaticPages();
-      if (!isActive || !pages.length) return;
-
-      setResolvedLayout((currentLayout) => {
-        const nextLayout = JSON.parse(JSON.stringify(currentLayout)) as FooterBlock[];
-        const doubleBlock = nextLayout.find(
-          (block): block is FooterDoubleBlock => block.type === "double",
-        );
-        const singleBlock = nextLayout.find(
-          (block): block is FooterSingleBlock => block.type === "single",
-        );
-
-
-        pages.forEach((page) => {
-          if (page.footerPlacement === "footer_column_3") {
-            if (!singleBlock) return;
-            singleBlock.hidden = false;
-            const href = `/${page.slug}`;
-            if (singleBlock.links.some((link) => link.href === href)) return;
-            singleBlock.links.push({
-              id: `static-page-${page._id}`,
-              label: page.title,
-              href,
-              hidden: false,
-            });
-            return;
-          }
-
-          if (!doubleBlock) return;
-          doubleBlock.hidden = false;
-          const columnIndex =
-            page.footerPlacement === "footer_column_2" ? 1 : 0;
-          const column = doubleBlock.columns[columnIndex];
-          if (!column) return;
-
-          column.hidden = false;
-          const href = `/${page.slug}`;
-          if (column.links.some((link) => link.href === href)) return;
-          column.links.push({
-            id: `static-page-${page._id}`,
-            label: page.title,
-            href,
-            hidden: false,
-          });
-        });
-
-        return nextLayout;
-      });
-    };
-
-    void loadFooterPages();
-
-    return () => {
-      isActive = false;
-    };
-  }, []);
 
   const handleSubscribe = async () => {
     if (!newsletterEmail.trim()) {

@@ -63,8 +63,9 @@ const addSearchQuery = (queryText: string) => {
 };
 
 const getSearchResultsHref = (queryText?: string) => {
-  void queryText;
-  return "/";
+  const trimmed = queryText?.trim();
+  if (!trimmed) return "/";
+  return `/search?search=${encodeURIComponent(trimmed)}`;
 };
 
 interface SearchModalProps {

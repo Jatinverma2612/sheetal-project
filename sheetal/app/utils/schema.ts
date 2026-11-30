@@ -93,7 +93,7 @@ export const buildWebsiteSchema = (settings?: SeoSettings) => {
       "@type": "SearchAction",
       target: {
         "@type": "EntryPoint",
-        urlTemplate: `${websiteUrl}/product-list?search={search_term_string}`,
+        urlTemplate: `${websiteUrl}/search?search={search_term_string}`,
       },
       "query-input": "required name=search_term_string",
     },
