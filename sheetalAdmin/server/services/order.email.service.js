@@ -238,6 +238,47 @@ export const orderConfirmationTemplate = (data) => {
 </html>`;
 };
 
+const resolveEffectivePlatformFee = (order = {}) => {
+  const items = Array.isArray(order.orderItems) ? order.orderItems : [];
+  const activeItems = items.filter((item) => item?.itemStatus !== "Cancelled");
+  const isFullyCancelled =
+    order.orderStatus === "Cancelled" ||
+    (items.length > 0 && activeItems.length === 0);
+  if (isFullyCancelled) return 0;
+
+  if (order.platformFee !== undefined && order.platformFee !== null) {
+    return Number(order.platformFee) || 0;
+  }
+
+  const rawTaxPrice = Number(order.taxPrice || 0);
+  const allItemsZeroGst = items.every(
+    (item) => !(Number(item?.gstPercent) > 0),
+  );
+  if (rawTaxPrice <= 0 || !allItemsZeroGst) return 0;
+
+  const activeItemsSum = activeItems.reduce(
+    (sum, item) =>
+      sum + (Number(item?.price) || 0) * (Number(item?.quantity) || 1),
+    0,
+  );
+  const storedItemsSum = Number(order.itemsPrice || 0) || activeItemsSum;
+  const ship = Number(order.shippingPrice || 0);
+  const disc = Number(order.discountPrice || 0);
+  const tot = Number(order.totalPrice || 0);
+
+  if (
+    Math.abs(tot - (activeItemsSum + ship - disc) - rawTaxPrice) < 0.05 ||
+    Math.abs(tot - (storedItemsSum + ship - disc) - rawTaxPrice) < 0.05 ||
+    Math.abs(tot - (Number(order.itemsPrice || 0) + ship) - rawTaxPrice) <
+      0.05 ||
+    Math.abs(tot - ship - rawTaxPrice) < 0.05
+  ) {
+    return rawTaxPrice;
+  }
+
+  return 0;
+};
+
 export const sendOrderConfirmationEmail = async ({ order, user }) => {
   if (!user?.email) return { success: false, skipped: true };
 
@@ -256,6 +297,8 @@ export const sendOrderConfirmationEmail = async ({ order, user }) => {
   const shippingLines = buildAddressLines(order.shippingAddress);
   const bannerUrl =
     process.env.STORE_BANNER_URL || process.env.STORE_LOGO_URL || "";
+
+  const effectivePlatformFee = resolveEffectivePlatformFee(order);
 
   await sendEmail({
     email: user.email,
@@ -284,9 +327,7 @@ export const sendOrderConfirmationEmail = async ({ order, user }) => {
       shipping:
         order.shippingPrice > 0 ? formatCurrency(order.shippingPrice) : "FREE",
       platformFee:
-        (order.platformFee || 0) > 0
-          ? formatCurrency(order.platformFee)
-          : null,
+        effectivePlatformFee > 0 ? formatCurrency(effectivePlatformFee) : null,
       total: formatCurrency(order.totalPrice || 0),
       shippingName: order.shippingAddress?.fullName || user.name || "Customer",
       shippingLine1: shippingLines[0] || "",
@@ -571,6 +612,8 @@ export const sendOrderStatusUpdateEmail = async ({
     0,
   );
 
+  const effectivePlatformFee = resolveEffectivePlatformFee(order);
+
   const finalTotal =
     activeItems.length === 0
       ? 0
@@ -578,7 +621,7 @@ export const sendOrderStatusUpdateEmail = async ({
           0,
           activeSubtotal +
             (order.shippingPrice || 0) +
-            (order.platformFee || 0) -
+            effectivePlatformFee -
             (order.discountPrice || 0),
         );
 
@@ -649,8 +692,8 @@ export const sendOrderStatusUpdateEmail = async ({
             ? formatCurrency(order.shippingPrice)
             : "FREE",
       platformFee:
-        activeItems.length > 0 && (order.platformFee || 0) > 0
-          ? formatCurrency(order.platformFee)
+        activeItems.length > 0 && effectivePlatformFee > 0
+          ? formatCurrency(effectivePlatformFee)
           : null,
       total: formatCurrency(finalTotal),
       shippingName: order.shippingAddress?.fullName || userName,

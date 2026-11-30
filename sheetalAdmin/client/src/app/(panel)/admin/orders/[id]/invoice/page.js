@@ -7,6 +7,7 @@ import { useRouter, useSearchParams, useParams } from "next/navigation";
 import { getAdminOrderById } from "@/services/orderService";
 import { getBasicInfo } from "@/services/basicInfoService";
 import { getSettings } from "@/services/settingsService";
+import { resolveOrderFeeBreakdown } from "@/utils/orderPricing";
 
 const emptyAddress = {
   addressLine: "",
@@ -252,6 +253,10 @@ function AdminInvoicePageInner() {
     return () => window.clearTimeout(timer);
   }, [shouldAutoPrint, loading, error, order]);
 
+  const isSingleItemInvoice = Boolean(queryItemId);
+
+  const feeBreakdown = useMemo(() => resolveOrderFeeBreakdown(order), [order]);
+
   const displayItems = useMemo(() => {
     if (!order || !Array.isArray(order.orderItems)) return [];
 
@@ -262,23 +267,8 @@ function AdminInvoicePageInner() {
       if (single.length > 0) return single;
     }
 
-    const nonCancelled = order.orderItems.filter(
-      (it) => it.itemStatus !== "Cancelled"
-    );
-    const delivered = nonCancelled.filter(
-      (it) => it.itemStatus === "Delivered"
-    );
-
-    return delivered.length > 0 ? delivered : nonCancelled;
-  }, [order, queryItemId]);
-
-  const allGrossTotal = useMemo(() => {
-    if (!order || !Array.isArray(order.orderItems)) return 0;
-    return order.orderItems.reduce(
-      (acc, it) => acc + (Number(it.price) || 0) * (Number(it.quantity) || 1),
-      0
-    );
-  }, [order]);
+    return feeBreakdown.activeItems;
+  }, [order, queryItemId, feeBreakdown.activeItems]);
 
   const displayGrossTotal = useMemo(() => {
     return displayItems.reduce(
@@ -288,36 +278,52 @@ function AdminInvoicePageInner() {
   }, [displayItems]);
 
   const displayDiscount = useMemo(() => {
-    if (!order || !order.discountPrice || allGrossTotal <= 0) return 0;
-    return Math.round((order.discountPrice * (displayGrossTotal / allGrossTotal)) * 100) / 100;
-  }, [order, allGrossTotal, displayGrossTotal]);
+    if (!order || !feeBreakdown.discountAmount || feeBreakdown.activeItemsSum <= 0) {
+      return 0;
+    }
+    if (!isSingleItemInvoice) {
+      return Math.min(displayGrossTotal, feeBreakdown.discountAmount);
+    }
+    return Math.min(
+      displayGrossTotal,
+      Math.round(
+        feeBreakdown.discountAmount *
+          (displayGrossTotal / feeBreakdown.activeItemsSum) *
+          100
+      ) / 100
+    );
+  }, [
+    order,
+    feeBreakdown.discountAmount,
+    feeBreakdown.activeItemsSum,
+    isSingleItemInvoice,
+    displayGrossTotal,
+  ]);
 
   const taxBreakdown = useMemo(
     () => computeTaxBreakdown(displayItems, displayDiscount, globalTax),
     [displayItems, displayDiscount, globalTax]
   );
 
-  const isSingleItemInvoice = Boolean(queryItemId);
-
   const displayShipping = useMemo(() => {
-    if (!order) return 0;
+    if (!order || feeBreakdown.isFullyCancelled) return 0;
     if (isSingleItemInvoice) {
-      return order.orderItems.filter(it => it.itemStatus !== "Cancelled").length === 1
-        ? Number(order.shippingPrice || 0)
+      return feeBreakdown.activeItems.length === 1
+        ? feeBreakdown.shippingAmount
         : 0;
     }
-    return Number(order.shippingPrice || 0);
-  }, [order, isSingleItemInvoice]);
+    return feeBreakdown.shippingAmount;
+  }, [order, isSingleItemInvoice, feeBreakdown.isFullyCancelled, feeBreakdown.activeItems.length, feeBreakdown.shippingAmount]);
 
   const displayPlatformFee = useMemo(() => {
-    if (!order) return 0;
+    if (!order || feeBreakdown.isFullyCancelled) return 0;
     if (isSingleItemInvoice) {
-      return order.orderItems.filter(it => it.itemStatus !== "Cancelled").length === 1
-        ? Number(order.platformFee || 0)
+      return feeBreakdown.activeItems.length === 1
+        ? feeBreakdown.platformFeeAmount
         : 0;
     }
-    return Number(order.platformFee || 0);
-  }, [order, isSingleItemInvoice]);
+    return feeBreakdown.platformFeeAmount;
+  }, [order, isSingleItemInvoice, feeBreakdown.isFullyCancelled, feeBreakdown.activeItems.length, feeBreakdown.platformFeeAmount]);
 
   const displayTotalAmount = useMemo(() => {
     return Math.max(0, taxBreakdown.netItemsTotal + displayShipping + displayPlatformFee);

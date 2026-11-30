@@ -4,7 +4,11 @@ import React, { useEffect, useState, useMemo } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { getOrderById, requestOrderReturn } from "../../../services/orderService";
+import {
+    getOrderById,
+    requestOrderReturn,
+    resolveOrderFeeBreakdown,
+} from "../../../services/orderService";
 import { addReview } from "../../../services/productService";
 import { getApiImageUrl } from "../../../services/api";
 import toast from "react-hot-toast";
@@ -681,10 +685,15 @@ const OrderDetailPage = () => {
     const [reviewItem, setReviewItem] = useState<OrderItem | null>(null);
     const [returnItem, setReturnItem] = useState<OrderItem | null>(null);
 
+    const feeBreakdown = useMemo(
+        () => resolveOrderFeeBreakdown(order),
+        [order],
+    );
+
     const taxBreakdown = useMemo(() => {
-        if (!order || !Array.isArray(order.orderItems) || order.orderItems.length === 0) {
+        if (!order || feeBreakdown.isFullyCancelled || feeBreakdown.activeItems.length === 0) {
             return {
-                subtotalExclTax: order?.itemsPrice || 0,
+                subtotalExclTax: 0,
                 taxAmount: 0,
                 taxRateLabel: "0%",
                 hasTax: false,
@@ -692,10 +701,10 @@ const OrderDetailPage = () => {
         }
 
         const grossItemsTotal =
-            order.itemsPrice ||
-            order.orderItems.reduce((acc, it) => acc + (Number(it.price) || 0) * (Number(it.quantity) || 1), 0) ||
-            0;
-        const discount = Number(order.discountPrice) || 0;
+            feeBreakdown.activeItemsSum > 0
+                ? feeBreakdown.activeItemsSum
+                : feeBreakdown.subtotalAmount;
+        const discount = Math.min(grossItemsTotal, feeBreakdown.discountAmount);
         const netItemsTotal = Math.max(0, grossItemsTotal - discount);
         const discountRatio = grossItemsTotal > 0 ? netItemsTotal / grossItemsTotal : 1;
 
@@ -703,7 +712,7 @@ const OrderDetailPage = () => {
         let totalSubtotalExclTax = 0;
         const ratesUsed: number[] = [];
 
-        order.orderItems.forEach((item) => {
+        feeBreakdown.activeItems.forEach((item) => {
             const gstRate = Number(item.gstPercent || 0);
             if (gstRate > 0 && !ratesUsed.includes(gstRate)) {
                 ratesUsed.push(gstRate);
@@ -739,7 +748,7 @@ const OrderDetailPage = () => {
             taxRateLabel,
             hasTax: totalTax > 0,
         };
-    }, [order]);
+    }, [order, feeBreakdown]);
 
     const fetchOrder = async () => {
         if (!orderId) return;
@@ -1208,12 +1217,12 @@ const OrderDetailPage = () => {
                                     <span>Tax ({taxBreakdown.taxRateLabel})</span>
                                     <span>+₹{taxBreakdown.taxAmount.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                                 </div>
-                                {order.discountPrice != null && order.discountPrice > 0 && (
+                                {feeBreakdown.discountAmount > 0 && (
                                     <div className="flex justify-between items-center py-2.5 text-sm text-green-600 font-medium">
                                         <span>
                                             Discount{order.couponCode ? ` (${order.couponCode})` : ""}
                                         </span>
-                                        <span>-₹{order.discountPrice.toLocaleString("en-IN")}</span>
+                                        <span>-₹{feeBreakdown.discountAmount.toLocaleString("en-IN")}</span>
                                     </div>
                                 )}
                             </>
@@ -1221,34 +1230,36 @@ const OrderDetailPage = () => {
                             <>
                                 <div className="flex justify-between items-center py-2.5 text-sm text-gray-600">
                                     <span>Listing Price</span>
-                                    <span>₹{order.itemsPrice.toLocaleString("en-IN")}</span>
+                                    <span>₹{feeBreakdown.subtotalAmount.toLocaleString("en-IN")}</span>
                                 </div>
-                                {order.discountPrice != null && order.discountPrice > 0 && (
+                                {feeBreakdown.discountAmount > 0 && (
                                     <div className="flex justify-between items-center py-2.5 text-sm text-green-600 font-medium">
                                         <span>
                                             Discount{order.couponCode ? ` (${order.couponCode})` : ""}
                                         </span>
-                                        <span>-₹{order.discountPrice.toLocaleString("en-IN")}</span>
+                                        <span>-₹{feeBreakdown.discountAmount.toLocaleString("en-IN")}</span>
                                     </div>
                                 )}
                             </>
                         )}
-                        {order.shippingPrice > 0 && (
+                        {feeBreakdown.shippingAmount > 0 && (
                             <div className="flex justify-between items-center py-2.5 text-sm text-gray-600">
                                 <span>Shipping Charges</span>
-                                <span>₹{order.shippingPrice.toLocaleString("en-IN")}</span>
+                                <span>₹{feeBreakdown.shippingAmount.toLocaleString("en-IN")}</span>
                             </div>
                         )}
-                        {order.shippingPrice === 0 && (
+                        {feeBreakdown.shippingAmount === 0 && (
                             <div className="flex justify-between items-center py-2.5 text-sm text-gray-600">
                                 <span>Shipping Charges</span>
-                                <span className="text-green-600 font-medium">FREE</span>
+                                <span className={feeBreakdown.isFullyCancelled ? "text-gray-600" : "text-green-600 font-medium"}>
+                                    {feeBreakdown.isFullyCancelled ? "₹0" : "FREE"}
+                                </span>
                             </div>
                         )}
-                        {(order.platformFee || 0) > 0 && (
+                        {feeBreakdown.platformFeeAmount > 0 && (
                             <div className="flex justify-between items-center py-2.5 text-sm text-gray-600">
                                 <span>Platform Fee</span>
-                                <span>₹{(order.platformFee || 0).toLocaleString("en-IN")}</span>
+                                <span>₹{feeBreakdown.platformFeeAmount.toLocaleString("en-IN")}</span>
                             </div>
                         )}
 
@@ -1256,7 +1267,7 @@ const OrderDetailPage = () => {
                         <div className="flex justify-between items-center py-3">
                             <span className="text-sm font-bold text-gray-900">Total Amount</span>
                             <span className="text-base font-bold text-gray-900">
-                                ₹{order.totalPrice.toLocaleString("en-IN")}
+                                ₹{feeBreakdown.totalPayableAmount.toLocaleString("en-IN")}
                             </span>
                         </div>
                     </div>

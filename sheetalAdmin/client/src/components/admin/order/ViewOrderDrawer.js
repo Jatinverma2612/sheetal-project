@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { updateOrderItemStatus } from "@/services/orderService";
+import { resolveOrderFeeBreakdown } from "@/utils/orderPricing";
 
 const ITEM_STATUS_OPTIONS = [
   "Processing",
@@ -54,49 +55,15 @@ export default function ViewOrderDrawer({
   const invoiceHref = `/admin/orders/${localOrder._id}/invoice`;
   const invoiceDownloadHref = `${invoiceHref}?print=1`;
 
-  const activeOrderItems = (localOrder.orderItems || []).filter(
-    (item) => item.itemStatus !== "Cancelled",
-  );
-  const isFullyCancelled =
-    localOrder.orderStatus === "Cancelled" ||
-    (Array.isArray(localOrder.orderItems) &&
-      localOrder.orderItems.length > 0 &&
-      activeOrderItems.length === 0);
-
-  const shippingAmount = isFullyCancelled
-    ? 0
-    : Number(localOrder.shippingPrice || 0);
-  const platformFeeAmount = isFullyCancelled
-    ? 0
-    : Number(localOrder.platformFee || 0);
-  const discountAmount = isFullyCancelled
-    ? 0
-    : Number(localOrder.discountPrice || 0);
-  const activeItemsSum = activeOrderItems.reduce(
-    (sum, item) =>
-      sum + (Number(item.price) || 0) * (Number(item.quantity) || 1),
-    0,
-  );
-  const totalPayableAmount = isFullyCancelled
-    ? 0
-    : Number(localOrder.totalPrice ?? 0);
-  const hasExplicitItemsPrice =
-    localOrder.itemsPrice !== undefined && localOrder.itemsPrice !== null;
-  const subtotalAmount = isFullyCancelled
-    ? 0
-    : hasExplicitItemsPrice &&
-        (Number(localOrder.itemsPrice) > 0 || activeItemsSum === 0)
-      ? Number(localOrder.itemsPrice)
-      : activeOrderItems.length > 0
-        ? activeItemsSum
-        : Math.max(
-            0,
-            totalPayableAmount -
-              shippingAmount -
-              platformFeeAmount +
-              discountAmount,
-          );
-  const taxAmount = isFullyCancelled ? 0 : Number(localOrder.taxPrice || 0);
+  const {
+    isFullyCancelled,
+    subtotalAmount,
+    discountAmount,
+    shippingAmount,
+    platformFeeAmount,
+    taxAmount,
+    totalPayableAmount,
+  } = resolveOrderFeeBreakdown(localOrder);
 
   const getTimeline = () => {
     const base = [
