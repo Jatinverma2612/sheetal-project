@@ -739,7 +739,6 @@ const AddressPageInner = () => {
             itemsPrice: grossItemsTotal,
             shippingPrice: shippingCharges,
             platformFee: platformFee,
-            taxPrice: platformFee,
             totalPrice: totalPayable,
           },
           isBuyNow ? normalizedActiveItems : undefined,

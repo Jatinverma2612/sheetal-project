@@ -773,7 +773,7 @@ export const updateOrderItemStatusService = async (
     order.totalPrice = 0;
   } else {
     const shipping = order.shippingPrice || 0;
-    const fee = order.platformFee ?? order.taxPrice ?? 0;
+    const fee = Number(order.platformFee || 0);
     const discount = order.discountPrice || 0;
     order.totalPrice = Math.max(0, activeItemsPrice + shipping + fee - discount);
 

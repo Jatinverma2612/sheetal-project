@@ -54,6 +54,50 @@ export default function ViewOrderDrawer({
   const invoiceHref = `/admin/orders/${localOrder._id}/invoice`;
   const invoiceDownloadHref = `${invoiceHref}?print=1`;
 
+  const activeOrderItems = (localOrder.orderItems || []).filter(
+    (item) => item.itemStatus !== "Cancelled",
+  );
+  const isFullyCancelled =
+    localOrder.orderStatus === "Cancelled" ||
+    (Array.isArray(localOrder.orderItems) &&
+      localOrder.orderItems.length > 0 &&
+      activeOrderItems.length === 0);
+
+  const shippingAmount = isFullyCancelled
+    ? 0
+    : Number(localOrder.shippingPrice || 0);
+  const platformFeeAmount = isFullyCancelled
+    ? 0
+    : Number(localOrder.platformFee || 0);
+  const discountAmount = isFullyCancelled
+    ? 0
+    : Number(localOrder.discountPrice || 0);
+  const activeItemsSum = activeOrderItems.reduce(
+    (sum, item) =>
+      sum + (Number(item.price) || 0) * (Number(item.quantity) || 1),
+    0,
+  );
+  const totalPayableAmount = isFullyCancelled
+    ? 0
+    : Number(localOrder.totalPrice ?? 0);
+  const hasExplicitItemsPrice =
+    localOrder.itemsPrice !== undefined && localOrder.itemsPrice !== null;
+  const subtotalAmount = isFullyCancelled
+    ? 0
+    : hasExplicitItemsPrice &&
+        (Number(localOrder.itemsPrice) > 0 || activeItemsSum === 0)
+      ? Number(localOrder.itemsPrice)
+      : activeOrderItems.length > 0
+        ? activeItemsSum
+        : Math.max(
+            0,
+            totalPayableAmount -
+              shippingAmount -
+              platformFeeAmount +
+              discountAmount,
+          );
+  const taxAmount = isFullyCancelled ? 0 : Number(localOrder.taxPrice || 0);
+
   const getTimeline = () => {
     const base = [
       { label: "Order Placed", date: localOrder.createdAt, active: true },
@@ -436,25 +480,26 @@ export default function ViewOrderDrawer({
 
               <div className="space-y-2 pb-4 border-b border-white/10">
                 <div className="flex justify-between text-[11px] font-bold text-slate-400 uppercase tracking-widest">
-                  <span>Subtotal</span>
+                  <span>
+                    Subtotal
+                    {taxAmount > 0 && (
+                      <span className="ml-1 text-[9px] font-semibold text-slate-500 normal-case tracking-normal">
+                        (Incl. Rs.{taxAmount.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} GST)
+                      </span>
+                    )}
+                  </span>
                   <span className="text-white">
-                    Rs.
-                    {(
-                      localOrder.itemsPrice ||
-                      localOrder.totalPrice -
-                        (localOrder.shippingPrice || 0) +
-                        (localOrder.discountPrice || 0)
-                    ).toLocaleString()}
+                    Rs.{subtotalAmount.toLocaleString("en-IN")}
                   </span>
                 </div>
 
-                {localOrder.discountPrice > 0 && (
+                {discountAmount > 0 && (
                   <div className="flex justify-between text-[11px] font-black text-emerald-400 uppercase tracking-widest items-center gap-2">
                     <span className="flex items-center gap-1.5">
                       <Tag size={12} /> Discount{" "}
                       {localOrder.couponCode && `(${localOrder.couponCode})`}
                     </span>
-                    <span>- Rs.{localOrder.discountPrice.toLocaleString()}</span>
+                    <span>- Rs.{discountAmount.toLocaleString("en-IN")}</span>
                   </div>
                 )}
 
@@ -462,16 +507,29 @@ export default function ViewOrderDrawer({
                   <span>Shipping</span>
                   <span
                     className={
-                      localOrder.shippingPrice > 0
-                        ? "text-white"
-                        : "text-emerald-400"
+                      isFullyCancelled
+                        ? "text-slate-400"
+                        : shippingAmount > 0
+                          ? "text-white"
+                          : "text-emerald-400"
                     }
                   >
-                    {localOrder.shippingPrice > 0
-                      ? `Rs.${localOrder.shippingPrice}`
-                      : "FREE"}
+                    {isFullyCancelled
+                      ? "Rs.0"
+                      : shippingAmount > 0
+                        ? `Rs.${shippingAmount.toLocaleString("en-IN")}`
+                        : "FREE"}
                   </span>
                 </div>
+
+                {platformFeeAmount > 0 && (
+                  <div className="flex justify-between text-[11px] font-bold text-slate-400 uppercase tracking-widest">
+                    <span>Platform Fee</span>
+                    <span className="text-white">
+                      Rs.{platformFeeAmount.toLocaleString("en-IN")}
+                    </span>
+                  </div>
+                )}
               </div>
 
               <div className="flex justify-between items-end">
@@ -480,7 +538,7 @@ export default function ViewOrderDrawer({
                     Amount to Pay
                   </p>
                   <p className="text-3xl font-black tracking-tighter">
-                    Rs.{localOrder.totalPrice?.toLocaleString()}
+                    Rs.{totalPayableAmount.toLocaleString("en-IN")}
                   </p>
                 </div>
                 <div className="text-right">

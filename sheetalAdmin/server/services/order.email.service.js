@@ -578,7 +578,7 @@ export const sendOrderStatusUpdateEmail = async ({
           0,
           activeSubtotal +
             (order.shippingPrice || 0) +
-            (order.taxPrice || 0) -
+            (order.platformFee || 0) -
             (order.discountPrice || 0),
         );
 
